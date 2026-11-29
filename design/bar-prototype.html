@@ -1,0 +1,1280 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dictator Bar</title>
+<style>
+:root{
+  --ui:"Segoe UI Variable Text","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --small:"Segoe UI Variable Small","Segoe UI Variable","Segoe UI",system-ui,sans-serif;
+  --decel:cubic-bezier(0,0,0,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#dfe8f3;font-family:var(--ui);-webkit-font-smoothing:antialiased}
+#stage{position:absolute;left:0;top:0;width:100%;height:100%;overflow:hidden}
+
+/* ---------- desktop (Windows 11-like, 100% scale) ---------- */
+.wall{position:absolute;inset:0;background:
+  radial-gradient(900px 620px at 22% 18%, #c3d8f3 0%, rgba(195,216,243,0) 62%),
+  radial-gradient(760px 560px at 82% 72%, #f2e5d4 0%, rgba(242,229,212,0) 60%),
+  radial-gradient(1100px 800px at 60% 110%, #b7cdea 0%, rgba(183,205,234,0) 60%), #dfe8f3}
+.dark .wall{background:
+  radial-gradient(900px 620px at 22% 18%, #1c3150 0%, rgba(28,49,80,0) 62%),
+  radial-gradient(760px 560px at 82% 72%, #33261a 0%, rgba(51,38,26,0) 60%),
+  radial-gradient(1100px 800px at 60% 110%, #13253d 0%, rgba(19,37,61,0) 60%), #0f141b}
+.win{position:absolute;left:50%;top:12%;width:600px;height:330px;margin-left:-300px;border-radius:8px;background:#fbfbfb;
+  box-shadow:0 0 0 1px rgba(0,0,0,.06),0 16px 48px rgba(0,0,0,.16),0 2px 6px rgba(0,0,0,.06);overflow:hidden;color:#1b1b1b}
+.win .tb{height:32px;display:flex;align-items:center;padding-left:14px;font-size:12px;color:#444;background:#f3f3f3}
+.win .tb .sp{flex:1} .win .tb i{width:46px;height:32px;display:grid;place-items:center;font-style:normal;color:#555}
+.win .doc{padding:18px 22px;font-size:14px;line-height:1.6;white-space:pre-wrap}
+.win .caret{display:inline-block;width:1px;height:17px;background:#1b1b1b;vertical-align:-3px;animation:blink 1.06s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.dark .win{background:#202020;color:#eee;box-shadow:0 0 0 1px rgba(255,255,255,.06),0 16px 48px rgba(0,0,0,.5)}
+.dark .win .tb{background:#2b2b2b;color:#bbb}.dark .win .tb i{color:#bbb}.dark .win .caret{background:#eee}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:48px;background:rgba(238,242,248,.86);backdrop-filter:blur(30px) saturate(1.4);
+  border-top:1px solid rgba(0,0,0,.07);display:flex;align-items:center;justify-content:center;color:#1b1b1b}
+.dark .taskbar{background:rgba(30,32,36,.86);border-top-color:rgba(255,255,255,.07);color:#f3f3f3}
+.apps{display:flex;gap:4px}
+.apps span{width:40px;height:40px;border-radius:5px;display:grid;place-items:center}
+.apps span.act{background:rgba(255,255,255,.6)} .dark .apps span.act{background:rgba(255,255,255,.08)}
+.tray{position:absolute;right:12px;top:0;height:48px;display:flex;align-items:center;gap:14px;font-size:12px}
+.tray .clock{text-align:right;line-height:16px}
+
+/* ---------- the bar ---------- */
+#host{position:absolute;width:0;height:0;z-index:5}
+#bar{position:absolute;bottom:0;left:-22px;width:44px;height:8px;border-radius:4px;touch-action:none;
+  transition:box-shadow 167ms var(--decel)}
+#bar.grab{cursor:grab} #bar.dragging{cursor:grabbing}
+.shell{position:absolute;inset:0;border-radius:inherit;overflow:hidden;transition:background-color 167ms var(--decel)}
+.edge{position:absolute;inset:0;border-radius:inherit;pointer-events:none;transition:box-shadow 167ms var(--decel)}
+#ctr{position:absolute;left:50%;top:50%;width:0;height:0}
+.L{position:absolute;left:0;top:0;white-space:nowrap;opacity:0;transform-origin:50% 50%}
+#sweep{position:absolute;left:0;top:0;overflow:visible;pointer-events:none}
+
+.hint{display:flex;align-items:center;gap:4px;font:400 12px/16px var(--small);color:var(--content2)}
+.chip{font:600 11px/14px var(--small);color:var(--content);height:18px;padding:0 6px;border-radius:4px;display:inline-flex;align-items:center;background:var(--raised)}
+.meter{display:flex;align-items:center;gap:3px;height:22px}
+.meter i{display:block;width:3px;height:4px;border-radius:1.5px;background:var(--content)}
+.btn{width:24px;height:24px;border-radius:12px;display:grid;place-items:center;transition:background-color 120ms var(--decel)}
+.btn.x{background:var(--raised)} .btn.x.hov{background:rgba(255,255,255,.14)}
+.btn.x path{stroke:var(--content2);transition:stroke 120ms} .btn.x.hov path{stroke:var(--content)}
+.btn.stop{background:var(--stop)} .btn.stop.hov{background:var(--stop-hover)}
+.btn.stop b{width:8px;height:8px;border-radius:2px;background:#fff;display:block}
+.note{display:flex;align-items:center;font:400 13px/16px var(--ui);color:var(--content)}
+.note .w{font-weight:600;color:var(--accent)}
+.note .dot{width:6px;height:6px;border-radius:3px;margin-right:8px;flex-shrink:0}
+.note .dot.err{background:var(--error)} .note .dot.acc{background:var(--accent)}
+.long{font:400 12px/16px var(--small);color:var(--content2)}
+
+/* ---------- control panel ---------- */
+.panel{position:absolute;left:20px;top:20px;width:304px;z-index:10;background:rgba(252,252,253,.82);backdrop-filter:blur(24px) saturate(1.3);
+  border-radius:8px;box-shadow:0 0 0 1px rgba(0,0,0,.06),0 10px 30px rgba(0,0,0,.12);padding:14px 14px 12px;font:400 12px/16px var(--ui);color:#1b1b1b}
+.dark .panel{background:rgba(36,38,42,.84);color:#f1f1f1;box-shadow:0 0 0 1px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.4)}
+.panel h1{font-size:14px;line-height:20px;font-weight:600;margin:0}
+.panel .sub{opacity:.62;margin:0 0 6px}
+.panel .lab{font-weight:600;opacity:.62;margin:10px 0 5px}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{font:400 12px/1 var(--ui);padding:6px 9px;border-radius:4px;border:0;cursor:pointer;color:inherit;background:rgba(0,0,0,.05)}
+.dark .seg button{background:rgba(255,255,255,.07)}
+.seg button:hover{background:rgba(0,0,0,.09)} .dark .seg button:hover{background:rgba(255,255,255,.12)}
+.seg button.on{background:#1b1b1b;color:#fff;font-weight:600} .dark .seg button.on{background:#f1f1f1;color:#111}
+.row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.row span{opacity:.62;width:62px}
+.row input[type=range]{flex:1;accent-color:#1b1b1b} .dark .row input[type=range]{accent-color:#f1f1f1}
+.mtr{height:4px;border-radius:2px;background:rgba(0,0,0,.08);overflow:hidden;flex:1} .dark .mtr{background:rgba(255,255,255,.1)}
+.mtr b{display:block;height:100%;width:0;background:currentColor;opacity:.7}
+.read{font:11px/1.4 "Cascadia Mono",Consolas,monospace;opacity:.62;margin-top:10px}
+.tip{opacity:.62;margin-top:6px}
+@media (max-width:700px){.panel{left:8px;right:8px;width:auto;top:8px}.win{display:none}}
+
+/* ---------- still mode ---------- */
+.still *, .still *::before, .still *::after{transition:none!important;animation:none!important}
+.still .panel,.still .win,.still .tray{display:none}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="wall"></div>
+  <div class="win"><div class="tb"><span>Notes</span><span class="sp"></span><i>&#x2013;</i><i>&#x25A1;</i><i>&#x2715;</i></div>
+    <div class="doc"><span id="doc">Meeting notes, Thursday
+</span><span class="caret"></span></div></div>
+  <div class="taskbar"><div class="apps" id="apps"></div>
+    <div class="tray">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 6.5a9 9 0 0 1 12 0M4.2 9a5.6 5.6 0 0 1 7.6 0M6.4 11.4a2.4 2.4 0 0 1 3.2 0"/></svg>
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 6h2.5L9 3v10L5.5 10H3z"/><path d="M11.2 5.6a3.4 3.4 0 0 1 0 4.8"/></svg>
+      <div class="clock"><div>23:14</div><div>27-11-2026</div></div>
+    </div></div>
+
+  <div id="host"><div id="bar">
+    <div class="shell">
+      <div id="ctr">
+        <div class="L hint" id="Lhint"><span>Hold</span><span class="chip">Right Alt</span><span>to dictate</span></div>
+        <div class="L meter" id="Lmeter"></div>
+        <div class="L btn x" id="Lx"><svg width="24" height="24" viewBox="-12 -12 24 24"><path d="M-4 -4L4 4M4 -4L-4 4" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg></div>
+        <div class="L btn stop" id="Ls"><b></b></div>
+        <svg class="L" id="Lrocket" width="76" height="32" viewBox="-38 -16 76 32">
+          <defs><linearGradient id="slg" x1="0" x2="1" y1="0" y2="0"><stop id="slg0" offset="0" stop-opacity="1"/><stop id="slg1" offset="1" stop-opacity="0"/></linearGradient></defs>
+          <g id="lines"></g>
+          <g id="rk">
+            <path id="flame" fill="#F08A2E"/><path id="flame2" fill="#E3B341"/>
+            <path id="finT" stroke-linejoin="round"/><path id="finB" stroke-linejoin="round" transform="scale(1,-1)"/>
+            <path id="body"/><path id="nose"/><circle id="port"/>
+          </g>
+        </svg>
+        <div class="L long" id="Llong">Still transcribing</div>
+        <svg class="L" id="Lcheck" width="14" height="14" viewBox="-7 -7 14 14"><path id="chk" fill="none" stroke-linecap="round" stroke-linejoin="round" pathLength="1"/></svg>
+        <div class="L note" id="LnA"></div>
+        <div class="L note" id="LnB"></div>
+      </div>
+      <div class="edge" id="edge"></div>
+    </div>
+    <svg id="sweep" width="44" height="8"><path class="sw"/><path class="sw"/><path class="sw"/></svg>
+  </div></div>
+
+  <div class="panel" id="panel">
+    <h1>Dictator bar</h1>
+    <div class="sub">Prototype at 100% scale. Every number: bar-spec.json</div>
+    <div class="lab">State</div><div class="seg" id="states"></div>
+    <div class="lab">Play</div><div class="seg" id="flows"></div>
+    <div class="lab">Theme</div><div class="seg" id="themes"></div>
+    <div class="lab">Desktop</div><div class="seg" id="desks"></div>
+    <div class="lab">Bar when idle</div><div class="seg" id="always"></div>
+    <div class="lab">Voice</div><div class="seg" id="voices"></div>
+    <div class="row"><span>Loudness</span><input type="range" id="loud" min="-12" max="8" step="1" value="0"></div>
+    <div class="row"><span>Level</span><div class="mtr"><b id="mtr"></b></div></div>
+    <div class="read" id="read"></div>
+    <div class="tip">Hold Right Alt (or Space) on this page to dictate; a tap under 0.3 s is ignored. Hover the resting bar for the hint, drag it anywhere (it snaps home within 24 px).</div>
+  </div>
+</div>
+
+<script type="application/json" id="spec">{
+  "name": "Dictator bar",
+  "version": 2,
+  "date": "2026-11-27",
+  "aligned_with": "design/DESIGN-LANGUAGE.md (written 2026-11-27 23:30 IST). Every number below follows it; where it was silent this file adds a number, and the few deliberate differences are listed in differences_from_design_language.",
+  "source_of_truth": "This file. design/bar-prototype.html embeds an exact copy in its script tag with id spec and reads every number from it.",
+  "units": "effective px (epx) at 100% Windows display scale; multiply lengths by dpi/96 at draw time. Times in ms. Colours are sRGB hex; alpha 0..1 given separately.",
+  "window": {
+    "w": 408,
+    "h": 88,
+    "margin": 24,
+    "anchor": "capsule bottom-centre. Capsule bottom edge sits bottom_gap above the work area's bottom (SPI_GETWORKAREA) and never moves; the capsule grows up and out.",
+    "bottom_gap": 10,
+    "window_bottom": "work_area.bottom - bottom_gap + margin (the window's lower 14 px overlap the taskbar; WM_NCHITTEST returns HTTRANSPARENT outside the capsule so they never eat clicks)",
+    "ex_style": "WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST; answer WM_MOUSEACTIVATE with MA_NOACTIVATE",
+    "max_capsule_w": 360
+  },
+  "palettes": {
+    "dictator": {
+      "ink": "#0B0F0D",
+      "raised": "#1A221E",
+      "edge": "#FFFFFF",
+      "content": "#F5F3EC",
+      "content2": "#A9B0AB",
+      "accent": "#E3B341",
+      "accent_bright": "#FFE7A8",
+      "stop": "#E5484D",
+      "stop_hover": "#E7575B",
+      "error": "#FF6B5E"
+    },
+    "plain": {
+      "ink": "#111113",
+      "raised": "#1E1E21",
+      "edge": "#FFFFFF",
+      "content": "#F4F4F5",
+      "content2": "#A6A6AD",
+      "accent": "#4CC2FF",
+      "accent_bright": "#BFE8FF",
+      "stop": "#E5484D",
+      "stop_hover": "#E7575B",
+      "error": "#FF6B6B"
+    },
+    "notes": "stop_hover = stop mixed 8% toward white. accent_bright is the salute sweep highlight (dictator only in practice). Plain accent = Windows accent colour when readable, fallback #4CC2FF; the plain bar itself never shows accent."
+  },
+  "capsule": {
+    "shape": "stadium, radius = height / 2 at every frame (never a rounded-rectangle moment)",
+    "fill_alpha": {
+      "active": 0.94,
+      "rest": 0.72,
+      "drag": 0.9
+    },
+    "fill": "palette.ink, flat: no gradient, no gloss",
+    "edge": {
+      "width": 1,
+      "position": "inside the shape, on whole device pixels",
+      "color": "palette.edge",
+      "alpha": {
+        "active": 0.12,
+        "rest": 0.16,
+        "hover": 0.2,
+        "drag": 0.2
+      },
+      "salute": {
+        "color": "palette.accent",
+        "alpha": 1.0,
+        "width": 1.5
+      },
+      "error": {
+        "color": "palette.error",
+        "alpha": 0.55,
+        "width": 1
+      }
+    },
+    "shadow": {
+      "active": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.22
+        },
+        {
+          "x": 0,
+          "y": 4,
+          "blur": 14,
+          "alpha": 0.26
+        }
+      ],
+      "rest": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.16
+        }
+      ],
+      "drag": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.22
+        },
+        {
+          "x": 0,
+          "y": 8,
+          "blur": 24,
+          "alpha": 0.32
+        }
+      ],
+      "color": "#000000",
+      "blur_meaning": "CSS box-shadow blur radius; Gaussian sigma = blur / 2. Pillow: blur once per capsule height at start-up and three-slice it, never per frame."
+    },
+    "style_change": {
+      "duration": 167,
+      "curve": "decelerate",
+      "applies_to": "fill alpha, edge colour/alpha/width, shadow"
+    },
+    "content_inset": 14
+  },
+  "type": {
+    "font_file": "C:\\Windows\\Fonts\\SegUIVar.ttf (fallback segoeui.ttf / seguisb.ttf). Never copy it into the repo.",
+    "hint": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Regular Small",
+      "size": 12,
+      "line": 16,
+      "wght": 400,
+      "color": "content2"
+    },
+    "notice": {
+      "css_family": "Segoe UI Variable Text",
+      "pillow_instance": "Regular",
+      "size": 13,
+      "line": 16,
+      "wght": 400,
+      "color": "content"
+    },
+    "status_word": {
+      "css_family": "Segoe UI Variable Text",
+      "pillow_instance": "Semibold Text",
+      "size": 13,
+      "line": 16,
+      "wght": 600,
+      "color": "accent",
+      "text": "Aladeen!"
+    },
+    "keycap": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Semibold Small",
+      "size": 11,
+      "line": 14,
+      "wght": 600,
+      "color": "content"
+    },
+    "still_transcribing": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Regular Small",
+      "size": 12,
+      "wght": 400,
+      "color": "content2"
+    },
+    "rules": "text drawn at final device resolution (never supersampled), baseline snapped to a whole pixel, horizontally centred then rounded to a whole pixel; sentence case; letter-spacing 0"
+  },
+  "states": {
+    "rest": {
+      "w": 44,
+      "h": 8,
+      "content": "none",
+      "animation": "none (a resting bar never breathes)"
+    },
+    "hover": {
+      "w": 172,
+      "h": 28,
+      "only_from": "rest",
+      "enter_after_ms": 80,
+      "leave_grace_ms": 120,
+      "content": [
+        "Hold",
+        "chip(Right Alt)",
+        "to dictate"
+      ],
+      "gap": 4,
+      "chip": {
+        "h": 18,
+        "radius": 4,
+        "pad_x": 6,
+        "fill": "raised"
+      },
+      "cursor": "arrow; open hand after 400 ms on the bar"
+    },
+    "hold": {
+      "w": 104,
+      "h": 32,
+      "content": "13 level bars, max_h 20"
+    },
+    "handsfree": {
+      "w": 164,
+      "h": 36,
+      "content": "cancel, 13 level bars (max_h 22, exactly centred), stop",
+      "layout": "6 + 24 + 14.5 + 75 + 14.5 + 24 + 6 = 164",
+      "cancel": {
+        "d": 24,
+        "inset": 6,
+        "fill": "raised",
+        "fill_hover": [
+          "#FFFFFF",
+          0.14
+        ],
+        "glyph": "two 1.5 px round-capped strokes, 12 px glyph box: from (-4,-4) to (4,4) and (4,-4) to (-4,4) about the button centre",
+        "glyph_color": "content2",
+        "glyph_color_hover": "content"
+      },
+      "stop": {
+        "d": 24,
+        "inset": 6,
+        "fill": "stop",
+        "fill_hover": "stop_hover",
+        "glyph": "8 x 8 square, corner radius 2",
+        "glyph_color": "#FFFFFF"
+      },
+      "pressed_scale": 0.94,
+      "enter": "buttons scale 0.6 -> 1 and fade in, 167 ms decelerate",
+      "hit_targets": "32 x 36 each: the whole end of the capsule"
+    },
+    "busy": {
+      "w": 104,
+      "h": 32,
+      "glyph_box_w": 76,
+      "content": {
+        "dictator": "rocket",
+        "plain": "13 dots with a travelling highlight"
+      },
+      "long": {
+        "after_ms": 6000,
+        "text": "Still transcribing",
+        "gap": 8,
+        "w": "14 + 76 + 8 + text_w + 14, rounded up to even",
+        "layout": "glyph box keeps its left edge at the content inset (glyph centre x = -w/2 + 14 + 38), text to its right"
+      }
+    },
+    "ok": {
+      "dictator": {
+        "w": 104,
+        "h": 32,
+        "hold_ms": 900,
+        "content": "status word 'Aladeen!' centred"
+      },
+      "plain": {
+        "w": 56,
+        "h": 32,
+        "hold_ms": 600,
+        "content": "check mark drawn on over 150 ms, left to right",
+        "check": {
+          "box": 14,
+          "path": "M -5 0.2 L -1.7 3.5 L 5 -3.3",
+          "stroke": 1.5,
+          "cap": "round",
+          "join": "round",
+          "color": "content"
+        }
+      },
+      "interrupt": "a new dictation during the hold goes straight to hold"
+    },
+    "notice": {
+      "w": "text_w + 32, min 104, max 360, rounded up to even",
+      "h": 32,
+      "hold_ms": "1200 + 45 * chars, cap 5000",
+      "overflow": "one line; cut with an ellipsis beyond 360"
+    },
+    "rare": {
+      "layout": "notice",
+      "hold_ms": 1800,
+      "content": "status word 'Aladeen!' + ' ' + one rare line in content colour",
+      "theme": "dictator only"
+    },
+    "cancel": {
+      "layout": "notice",
+      "hold_ms": 1200,
+      "text": {
+        "dictator": "Aladeen. Cancelled.",
+        "plain": "Cancelled"
+      },
+      "color": "content (not gold: gold means done)"
+    },
+    "salute": {
+      "w": 164,
+      "h": 32,
+      "hold_ms": 1600,
+      "theme": "dictator only (plain: does not exist)",
+      "content": "6 px accent dot, 8 px gap, 'Aladeen! Aladeen!' in status_word style",
+      "edge": "accent 1.5 px",
+      "dot_pulse": {
+        "count": 2,
+        "each_ms": 300,
+        "scale": [
+          1.0,
+          1.35,
+          1.0
+        ],
+        "curve": "sine in-out"
+      },
+      "sweep": {
+        "arc_deg": 40,
+        "duration_ms": 700,
+        "count": 1,
+        "start": "top centre, clockwise",
+        "color": "accent_bright",
+        "drawing": "a highlight along the edge path measured in path length (path normalised to 360 units, so 40 units = the 40-degree arc); feathered: three stacked dashes, lengths 40 / 24 / 10 centred on the same point, each alpha 0.35, width 1.5, round caps"
+      },
+      "enter_spring": "salute (bounce 0.30), the only overshoot"
+    },
+    "error": {
+      "w": "text_w + 46 (= 16 + dot 6 + gap 8 + text + 16), max 360, rounded up to even",
+      "h": 32,
+      "dot": {
+        "d": 6,
+        "gap": 8,
+        "color": "error"
+      },
+      "content": {
+        "dictator": "dot, status word 'Aladeen!', ' Mic is silent: muted?' in content",
+        "plain": "dot, 'Mic is silent: muted?'"
+      },
+      "edge": "error at 55%",
+      "shake": {
+        "amplitude": 4,
+        "cycles": 2,
+        "duration_ms": 240,
+        "formula": "dx = 4 * sin(2*pi*2*p) * (1 - p), p = t / 240"
+      },
+      "hold_ms": "3500 + 45 * chars, cap 7000; hover pauses; click dismisses"
+    },
+    "drag": {
+      "start_after_px": 4,
+      "scale": 1.04,
+      "scale_ms": 120,
+      "fill_alpha": 0.9,
+      "edge_alpha": 0.2,
+      "shadow": "capsule.shadow.drag",
+      "snap_home_within_px": 24,
+      "release_spring": "drag_settle",
+      "cursor": "closed hand",
+      "esc": "puts it back"
+    }
+  },
+  "text_widths_at_100pct": {
+    "hint": 128,
+    "Aladeen!": 53,
+    "Aladeen! Aladeen!": 110,
+    "Aladeen! Mic is silent: muted?": 173,
+    "longest rare line (42 chars)": 265
+  },
+  "level_bars": {
+    "count": 13,
+    "w": 3,
+    "gap": 3,
+    "pitch": 6,
+    "group_w": 75,
+    "radius": 1.5,
+    "min_h": 4,
+    "max_h": {
+      "hold": 20,
+      "handsfree": 22
+    },
+    "dot_h_transcribing": 3,
+    "color": "content",
+    "alpha": 1.0,
+    "silent_alpha": 0.55,
+    "align": "vertically centred on the capsule centre line, growing both ways; heights not rounded to whole px (supersampled grid)"
+  },
+  "level": {
+    "input": "RMS every 10 ms",
+    "map": "x = clamp((dBFS + 52) / 40, 0, 1) ** 0.8",
+    "floor_db": -52,
+    "range_db": 40,
+    "gamma": 0.8,
+    "follower": {
+      "attack_ms": 30,
+      "release_ms": 180,
+      "formula": "a = 1 - exp(-dt / tau); L += (x - L) * a; tau = attack when rising, release when falling"
+    },
+    "ripple": {
+      "history_ms": 150,
+      "delay_per_bar_ms": 12,
+      "formula": "bar i reads L from 12 ms * |i - 6| ago"
+    },
+    "shape": [
+      0.3822,
+      0.4724,
+      0.6027,
+      0.7473,
+      0.8776,
+      0.9678,
+      1.0,
+      0.9678,
+      0.8776,
+      0.7473,
+      0.6027,
+      0.4724,
+      0.3822
+    ],
+    "shape_formula": "s[i] = 0.35 + 0.65 * cos(pi * (i - 6) / 14) ** 2",
+    "wobble": {
+      "hz": [
+        2.9,
+        3.27,
+        3.64,
+        4.01,
+        4.38,
+        4.75,
+        5.12,
+        5.49,
+        5.86,
+        6.23,
+        6.6,
+        6.97,
+        7.34
+      ],
+      "phase_rad": [
+        0.0,
+        1.7,
+        3.4,
+        5.1,
+        6.8,
+        8.5,
+        10.2,
+        11.9,
+        13.6,
+        15.3,
+        17.0,
+        18.7,
+        20.4
+      ],
+      "formula": "n[i] = 0.82 + 0.18 * sin(2*pi*hz[i]*t + phase[i]), only when L > 0.05 (else 1)"
+    },
+    "height": "h[i] = min_h + (max_h - min_h) * L_delayed[i] * s[i] * n[i]",
+    "silence_cue": "L < 0.03 for 2500 ms while recording: bars to 55% alpha (167 ms)"
+  },
+  "rocket": {
+    "theme": "dictator, busy state",
+    "size": "30 x 12 (body + nose + fins; flame extra)",
+    "origin": "rocket centre; placed 2 px right of the glyph-box centre (x = +2), y = bob",
+    "body": {
+      "path": "M -7 -4.5 H 5 V 4.5 H -7 A 2 2 0 0 1 -9 2.5 V -2.5 A 2 2 0 0 1 -7 -4.5 Z",
+      "desc": "x -9 to +5, y -4.5 to +4.5, rear corners r 2; the front corners are square because the nose covers them",
+      "fill": "#F4EEDD"
+    },
+    "nose": {
+      "path": "M 5 -4.5 A 4.5 4.5 0 0 1 5 4.5 Z",
+      "desc": "full half-circle, centre (5, 0), r 4.5: a dome, never a point",
+      "fill": "#D8432F"
+    },
+    "fins": {
+      "top": [
+        [
+          -9,
+          -4.5
+        ],
+        [
+          -4,
+          -4.5
+        ],
+        [
+          -12,
+          -8
+        ]
+      ],
+      "bottom": "top mirrored in y",
+      "fill": "#D8432F",
+      "stroke_w": 1.6,
+      "rounding": "stroked 1.6 px in the same colour with round joins (corner radius 0.8, so the tips read soft, not spiky)",
+      "z": "behind the body"
+    },
+    "porthole": {
+      "cx": 0,
+      "cy": 0,
+      "r": 1.75,
+      "fill": "#2B6F9E",
+      "ring": {
+        "width": 0.75,
+        "color": "#D7D1C3"
+      }
+    },
+    "flame": {
+      "nozzle_x": -9,
+      "half_w": 2.5,
+      "length": "L = 7 + 2 * n(t), n = (sin(2*pi*8.7*t) + sin(2*pi*13.1*t + 1.3)) / 2",
+      "path": "teardrop: M x0 -hw C x0-0.45L -hw, x0-0.8L -0.45hw, x0-L 0 C x0-0.8L 0.45hw, x0-0.45L hw, x0 hw Z (x0 = nozzle_x, hw = half_w)",
+      "fill": "#F08A2E",
+      "inner": {
+        "scale": 0.6,
+        "fill": "#E3B341"
+      },
+      "z": "behind fins"
+    },
+    "bob": {
+      "amp_px": 1,
+      "period_ms": 1300,
+      "curve": "sine"
+    },
+    "speed_lines": {
+      "count": 3,
+      "len": [
+        6,
+        4,
+        8
+      ],
+      "y": [
+        -9,
+        2,
+        9
+      ],
+      "speed_px_s": 90,
+      "direction": "right to left",
+      "width": 1,
+      "cap": "round",
+      "color": "content",
+      "alpha": 0.3,
+      "gradient": "alpha 1 at the leading (left) end to 0 at the trailing end, times alpha",
+      "span": "the 76 px inner width (x -38..+38 of the glyph box); fade in/out over the last 10 px at each end",
+      "start_x": [
+        30,
+        4,
+        -22
+      ],
+      "z": "behind the rocket"
+    },
+    "enter": {
+      "scale_from": 0.85,
+      "duration_ms": 167,
+      "curve": "decelerate",
+      "fade": "linear 167 ms"
+    },
+    "exit_to_ok": {
+      "dx": 64,
+      "duration_ms": 167,
+      "curve": "accelerate",
+      "note": "flies right and out of the clip while 'Aladeen!' fades in"
+    },
+    "exit_to_error": "fade out 83 ms",
+    "reduced_motion": "static rocket, no lines, no bob"
+  },
+  "shimmer": {
+    "theme": "plain, busy state",
+    "dots": "the 13 level bars collapsed to 3 px dots",
+    "alpha": "0.35 + 0.65 * g",
+    "g": "exp(-0.5 * ((i - c) / 1.6) ** 2)",
+    "sigma": 1.6,
+    "c_from": -4,
+    "c_to": 16,
+    "cross_ms": 1100,
+    "gap_ms": 250,
+    "curve": "linear",
+    "peak_growth": "h = 3 + 1 * g",
+    "reduced_motion": "dots still at 70% alpha"
+  },
+  "motion": {
+    "curves": {
+      "decelerate": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "accelerate": [
+        1,
+        0,
+        1,
+        1
+      ],
+      "point_to_point": [
+        0.55,
+        0.55,
+        0,
+        1
+      ],
+      "linear": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    "durations": {
+      "fade": 83,
+      "small": 167,
+      "resize": 250,
+      "large": 333
+    },
+    "spring_model": "Apple (duration d, bounce b), mass 1: stiffness = (2*pi/d)^2, damping = 4*pi*(1-b)/d. Semi-implicit Euler, fixed 4 ms sub-steps driven by real elapsed time, dt clamped to 50 ms; settled when |offset| < 0.05 px and |speed| < 0.5 px/s. Width, height and position each have their own spring and keep their velocity when retargeted.",
+    "springs": {
+      "expand_to_hold": {
+        "duration_ms": 220,
+        "bounce": 0.1,
+        "stiffness": 815.7,
+        "damping": 51.41,
+        "mass": 1
+      },
+      "to_handsfree": {
+        "duration_ms": 250,
+        "bounce": 0.1,
+        "stiffness": 631.7,
+        "damping": 45.24,
+        "mass": 1
+      },
+      "to_busy": {
+        "duration_ms": 250,
+        "bounce": 0.0,
+        "stiffness": 631.7,
+        "damping": 50.27,
+        "mass": 1
+      },
+      "to_notice": {
+        "duration_ms": 250,
+        "bounce": 0.0,
+        "stiffness": 631.7,
+        "damping": 50.27,
+        "mass": 1
+      },
+      "salute": {
+        "duration_ms": 250,
+        "bounce": 0.3,
+        "stiffness": 631.7,
+        "damping": 35.19,
+        "mass": 1
+      },
+      "to_rest": {
+        "duration_ms": 300,
+        "bounce": 0.0,
+        "stiffness": 438.6,
+        "damping": 41.89,
+        "mass": 1
+      },
+      "hover": {
+        "duration_ms": 200,
+        "bounce": 0.0,
+        "stiffness": 987.0,
+        "damping": 62.83,
+        "mass": 1
+      },
+      "drag_settle": {
+        "duration_ms": 250,
+        "bounce": 0.15,
+        "stiffness": 631.7,
+        "damping": 42.73,
+        "mass": 1
+      }
+    },
+    "content": {
+      "hold_bars_in": {
+        "delay": 50,
+        "duration": 83,
+        "curve": "linear"
+      },
+      "hint_in": {
+        "delay": 60,
+        "duration": 83,
+        "curve": "linear"
+      },
+      "hint_out": {
+        "duration": 60
+      },
+      "buttons_in": {
+        "duration": 167,
+        "curve": "decelerate",
+        "scale_from": 0.6
+      },
+      "buttons_out": {
+        "duration": 83
+      },
+      "bars_collapse_to_dots": {
+        "duration": 120,
+        "curve": "decelerate"
+      },
+      "dots_out_for_rocket": {
+        "duration": 120,
+        "curve": "linear"
+      },
+      "crossfade": {
+        "out": 83,
+        "in": 83,
+        "curve": "linear"
+      },
+      "to_rest": "content fades out in the first 83 ms",
+      "width_gate": "incoming content alpha *= clamp((w - 0.8 * w_target) / (0.2 * w_target), 0, 1); content is always clipped to the current capsule"
+    },
+    "ignored_tap": "hold released under 300 ms goes straight back to rest (200 ms), no notice",
+    "pill_always_false": "resting bar absent; the recording state fades in from 60% scale (167 ms decelerate)",
+    "fps": "60 only while something moves (recording, transcribing, transitions); zero frames when settled",
+    "reduced_motion": "SPI_GETCLIENTAREAANIMATION off: size changes instant, fades stay 83 ms, no shake, bob, speed lines or travelling highlight",
+    "high_contrast": "fill black alpha 1.0, 2 px white contour, no shadow, accents -> white"
+  },
+  "differences_from_design_language": [
+    "Rocket body: the front corners are square (the design language gives r 2 on all four). With r 2 the dome nose (centre x +5) leaves a visible notch where it meets the body; square front corners hide under the nose. Rear corners keep r 2.",
+    "Rocket flame: colours as the language gives (#F08A2E outer, #E3B341 inner). The teardrop control points are this file's (the language only says teardrop, widest 5 px at the nozzle).",
+    "Salute sweep: the language says 'a brighter 40-degree arc of the edge'. Here the 40 degrees are measured along the capsule outline (path length / 360) rather than as a polar angle, so the highlight moves at a steady speed along the long flat sides instead of racing across them. Colour accent_bright #FFE7A8 is this file's.",
+    "Hover chip: no border (the language gives none).",
+    "Speed lines fade along their length (bright leading end, clear tail) instead of flat 1 px dashes: flat dashes read as stray underscores in a still frame. Fins stroked 1.6 px (corner radius 0.8) rather than 1 px, so the fin tips read soft next to the round nose.",
+    "Plain check mark path, cancel glyph coordinates, speed-line start positions and stop_hover hex are this file's numbers (the language describes them in words)."
+  ],
+  "previous_version_v1": "v1 (same evening) used 44x10 rest, 108x32 hold, 154x32 hands-free, #121214 fill, #F4B740 gold, 12 px notices, smoke puffs behind the rocket and a gold halo pulse for the salute; all superseded by this alignment.",
+  "_notes": {
+    "inject": "after editing this file, paste it into the JSON script tag with id spec in bar-prototype.html, escaping every <\/ as <\\/ (the page reads every number from there)",
+    "stills": "python design/render.py \"design/bar-prototype.html?still=1&scale=2&state=hold&theme=dictator\" design/bar-stills/hold-dictator.png 720 220"
+  }
+}</script>
+<script>
+(function(){
+"use strict";
+const SPEC = JSON.parse(document.getElementById('spec').textContent);
+const Q = new URLSearchParams(location.search);
+const STILL = Q.has('still');
+const $ = s => document.querySelector(s);
+const stage = $('#stage'), host = $('#host'), bar = $('#bar'), shell = $('.shell'), edge = $('#edge'), sweep = $('#sweep');
+const ST = SPEC.states, CAP = SPEC.capsule, LB = SPEC.level_bars, LV = SPEC.level, R = SPEC.rocket, SH = SPEC.shimmer, MO = SPEC.motion;
+
+let theme = Q.get('theme') || 'dictator', desk = Q.get('desk') || 'light', alwaysShow = Q.get('always') !== 'off';
+let state = 'rest', voice = 'speech', loud = 0;
+let NOW = 0;                                   // ms, the one clock everything animates on
+
+/* ---------- helpers ---------- */
+function mulberry(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const rnd = mulberry(20121);
+const clamp = (x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const evenUp = x => 2*Math.ceil(x/2);
+function hexA(hex,a){const n=parseInt(hex.slice(1),16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`}
+function bezier([x1,y1,x2,y2]){
+  const cx=3*x1,bx=3*(x2-x1)-cx,ax=1-cx-bx,cy=3*y1,by=3*(y2-y1)-cy,ay=1-cy-by;
+  const X=t=>((ax*t+bx)*t+cx)*t, Y=t=>((ay*t+by)*t+cy)*t, dX=t=>(3*ax*t+2*bx)*t+cx;
+  return p=>{ if(p<=0) return 0; if(p>=1) return 1; let t=p; for(let i=0;i<8;i++){const e=X(t)-p, d=dX(t); if(Math.abs(e)<1e-5) break; if(Math.abs(d)<1e-6) break; t-=e/d;}
+    if(t<0||t>1){let lo=0,hi=1;t=p;for(let i=0;i<30;i++){const v=X(t);if(Math.abs(v-p)<1e-5)break;if(v<p)lo=t;else hi=t;t=(lo+hi)/2}} return Y(t); };
+}
+const EASE = {}; for(const k in MO.curves) EASE[k] = bezier(MO.curves[k]);
+class Val{ constructor(v){this.v=v;this.a=null}
+  to(t,dur=0,delay=0,curve='linear'){ if(!dur&&!delay){this.v=t;this.a=null;return this} this.a={f:this.v,t,t0:NOW+delay,dur:Math.max(1,dur),c:curve}; return this }
+  set(v){this.v=v;this.a=null;return this}
+  tick(){const a=this.a;if(!a)return;const p=(NOW-a.t0)/a.dur;if(p<0){return} if(a.f===undefined) a.f=this.v; if(p>=1){this.v=a.t;this.a=null;return} this.v=a.f+(a.t-a.f)*EASE[a.c](p)}
+  get moving(){return !!this.a} }
+class Spring{ constructor(x){this.x=x;this.v=0;this.t=x;this.k=600;this.c=50}
+  use(p){this.k=p.stiffness;this.c=p.damping}
+  step(dt){ const h=0.004; let n=Math.max(1,Math.ceil(dt/h)), s=dt/n; for(let i=0;i<n;i++){ this.v+=(-this.k*(this.x-this.t)-this.c*this.v)*s; this.x+=this.v*s; }
+    if(Math.abs(this.x-this.t)<0.05 && Math.abs(this.v)<0.5){this.x=this.t;this.v=0} }
+  snap(){this.x=this.t;this.v=0}
+  get moving(){return this.x!==this.t||this.v!==0} }
+
+/* ---------- palette ---------- */
+let P;
+function applyTheme(){
+  P = SPEC.palettes[theme];
+  const r = document.documentElement.style;
+  for(const k of ['raised','content','content2','accent','stop','error']) r.setProperty('--'+k, P[k]);
+  r.setProperty('--stop-hover', P.stop_hover);
+  rkPaint();
+}
+function applyDesk(){ document.body.classList.toggle('dark', desk==='dark'); }
+
+/* ---------- taskbar glyphs (generic) ---------- */
+const glyphs = [
+  '<svg width="22" height="22" viewBox="0 0 22 22"><rect x="2" y="2" width="8" height="8" rx="2" fill="#3a8be0"/><rect x="12" y="2" width="8" height="8" rx="2" fill="#3a8be0"/><rect x="2" y="12" width="8" height="8" rx="2" fill="#3a8be0"/><rect x="12" y="12" width="8" height="8" rx="2" fill="#3a8be0"/></svg>',
+  '<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8.5" cy="8.5" r="5.5"/><path d="M12.6 12.6L17 17" stroke-linecap="round"/></svg>',
+  '<svg width="22" height="22" viewBox="0 0 22 22"><path d="M2 6.5A2.5 2.5 0 0 1 4.5 4h4l2 2h7A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-13A2.5 2.5 0 0 1 2 16.5z" fill="#f2c14e"/><path d="M2 9h18v7.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 2 16.5z" fill="#f7d36f"/></svg>',
+  '<svg width="22" height="22" viewBox="0 0 22 22"><circle cx="11" cy="11" r="9" fill="#2fa36b"/><circle cx="11" cy="11" r="4" fill="#fff"/><circle cx="11" cy="11" r="2.4" fill="#2f7fd8"/></svg>',
+  '<svg width="22" height="22" viewBox="0 0 22 22"><rect x="4" y="2" width="14" height="18" rx="2.5" fill="#fff" stroke="#9aa4b2"/><path d="M7.5 7h7M7.5 10.5h7M7.5 14h4.5" stroke="#5d6b7e" stroke-width="1.3" stroke-linecap="round"/></svg>',
+  '<svg width="22" height="22" viewBox="0 0 22 22"><rect x="2" y="3.5" width="18" height="15" rx="2.5" fill="#2b2f36"/><path d="M6 8.5l3 2.5-3 2.5M10.5 14h5" stroke="#e8e8e8" stroke-width="1.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>'];
+$('#apps').innerHTML = glyphs.map((g,i)=>`<span class="${i===4?'act':''}">${g}</span>`).join('');
+
+/* ---------- build bar parts ---------- */
+const meterEl = $('#Lmeter'), bars = [];
+for(let i=0;i<LB.count;i++){ const b=document.createElement('i'); meterEl.appendChild(b); bars.push(b); }
+const NS='http://www.w3.org/2000/svg';
+$('#body').setAttribute('d', R.body.path); $('#nose').setAttribute('d', R.nose.path);
+const finD = 'M '+R.fins.top.map(p=>p.join(' ')).join(' L ')+' Z';
+$('#finT').setAttribute('d', finD); $('#finB').setAttribute('d', finD);
+const port=$('#port'); port.setAttribute('cx',R.porthole.cx); port.setAttribute('cy',R.porthole.cy); port.setAttribute('r',R.porthole.r);
+port.setAttribute('stroke-width',R.porthole.ring.width);
+function rkPaint(){
+  $('#body').setAttribute('fill',R.body.fill); $('#nose').setAttribute('fill',R.nose.fill);
+  for(const f of ['#finT','#finB']){ $(f).setAttribute('fill',R.fins.fill); $(f).setAttribute('stroke',R.fins.fill); $(f).setAttribute('stroke-width',R.fins.stroke_w); }
+  port.setAttribute('fill',R.porthole.fill); port.setAttribute('stroke',R.porthole.ring.color);
+  $('#flame').setAttribute('fill',R.flame.fill); $('#flame2').setAttribute('fill',R.flame.inner.fill);
+  $('#slg0').setAttribute('stop-color',P.content); $('#slg1').setAttribute('stop-color',P.content);
+}
+const SL = R.speed_lines;
+const lines = SL.y.map((y,i)=>{ const el=document.createElementNS(NS,'rect'); el.setAttribute('height',SL.width); el.setAttribute('rx',SL.width/2); el.setAttribute('fill','url(#slg)');
+  $('#lines').appendChild(el); return {el,y,len:SL.len[i],x0:SL.start_x[i]}; });
+function teardrop(x0,L,hw){ return `M ${x0} ${-hw} C ${x0-0.45*L} ${-hw}, ${x0-0.8*L} ${-0.45*hw}, ${x0-L} 0 C ${x0-0.8*L} ${0.45*hw}, ${x0-0.45*L} ${hw}, ${x0} ${hw} Z`; }
+$('#chk').setAttribute('d', ST.ok.plain.check.path); $('#chk').setAttribute('stroke-width', ST.ok.plain.check.stroke);
+
+/* ---------- layers ---------- */
+function layer(id, w, h){ return {el:$(id), op:new Val(0), sc:new Val(1), dx:new Val(0), w, h}; }
+const Lh = layer('#Lhint'), Lm = layer('#Lmeter', LB.group_w, 22), Lx = layer('#Lx', 24, 24), Ls = layer('#Ls', 24, 24),
+      Lr = layer('#Lrocket', 76, 32), Llong = layer('#Llong'), Lc = layer('#Lcheck', 14, 14), LnA = layer('#LnA'), LnB = layer('#LnB');
+const LAYERS = [Lh,Lm,Lx,Ls,Lr,Llong,Lc,LnA,LnB];
+function measure(L){ L.w = L.el.offsetWidth; L.h = L.el.offsetHeight; }
+measure(Lh); measure(Llong);
+const collapse = new Val(0), dim = new Val(1), chkDraw = new Val(0), visOp = new Val(1), visSc = new Val(1), dragSc = new Val(1);
+const W = new Spring(ST.rest.w), H = new Spring(ST.rest.h), PX = new Spring(0), PY = new Spring(0);
+
+/* ---------- state ---------- */
+const RARE = ['The keyboard has been overthrown.','Decree issued.','Nobody was executed.','Round nose, perfect landing.','Your words have been obeyed.'];
+let rareIdx = 0, noteSlot = 0, curNote = null, busyStart = 0, isLong = false, saluteStart = -1e9, shakeStart = -1e9, holdStart = 0, lastLoud = 0, kind = 'rest';
+const NOTE_STATES = ['ok','error','salute','rare','cancel'];
+function eff(s){ if(theme!=='dictator' && (s==='salute'||s==='rare')) return 'ok'; return s; }
+function noteHTML(s){
+  const d = theme==='dictator', G = '<span class="w">Aladeen!</span>';
+  if(s==='ok') return G;
+  if(s==='error') return '<i class="dot err"></i>' + (d ? G+'&nbsp;Mic is silent: muted?' : 'Mic is silent: muted?');
+  if(s==='salute') return '<i class="dot acc" id="sdot"></i><span class="w">Aladeen! Aladeen!</span>';
+  if(s==='rare') return G+'&nbsp;'+RARE[rareIdx%RARE.length];
+  if(s==='cancel') return d ? ST.cancel.text.dictator : ST.cancel.text.plain;
+}
+function holdMs(s){
+  const chars = (curNote && curNote.el.textContent.length) || 0;
+  if(s==='ok') return theme==='dictator' ? ST.ok.dictator.hold_ms : ST.ok.plain.hold_ms;
+  if(s==='rare') return ST.rare.hold_ms; if(s==='salute') return ST.salute.hold_ms; if(s==='cancel') return ST.cancel.hold_ms;
+  if(s==='error') return Math.min(7000, 3500+45*chars);
+  return Math.min(5000, 1200+45*chars);
+}
+function targetSize(s){
+  if(s==='rest') return [ST.rest.w, ST.rest.h];
+  if(s==='hover') return [ST.hover.w, ST.hover.h];
+  if(s==='hold') return [ST.hold.w, ST.hold.h];
+  if(s==='handsfree') return [ST.handsfree.w, ST.handsfree.h];
+  if(s==='busy') return isLong ? [evenUp(14+76+8+Llong.w+14), ST.busy.h] : [ST.busy.w, ST.busy.h];
+  if(s==='ok') return theme==='dictator' ? [ST.ok.dictator.w, 32] : [ST.ok.plain.w, 32];
+  if(s==='salute') return [ST.salute.w, ST.salute.h];
+  const tw = curNote ? curNote.w : 0;          // error: dot + gap included in the layer width -> text + 46
+  return [Math.min(SPEC.window.max_capsule_w, Math.max(s==='error'?0:104, evenUp(tw+32))), 32];
+}
+function springFor(s, prev){
+  const S = MO.springs;
+  if(s==='hold') return S.expand_to_hold; if(s==='handsfree') return S.to_handsfree; if(s==='busy') return S.to_busy;
+  if(s==='salute') return S.salute; if(s==='hover' || (s==='rest' && prev==='hover')) return S.hover;
+  if(s==='rest') return S.to_rest; return S.to_notice;
+}
+function kindFor(s){ if(s==='rest') return 'rest'; if(s==='hover') return 'hover'; if(s==='salute') return 'salute'; if(s==='error') return 'error'; return 'active'; }
+function applyKind(k){
+  kind = k; const dragging = bar.classList.contains('dragging'); const kk = dragging ? 'drag' : k;
+  const fa = CAP.fill_alpha[kk==='drag'?'drag':(kk==='rest'?'rest':'active')];
+  shell.style.backgroundColor = hexA(P.ink, fa);
+  let ew = 1, ec;
+  if(kk==='salute'){ ew = CAP.edge.salute.width; ec = hexA(P.accent, CAP.edge.salute.alpha); }
+  else if(kk==='error'){ ec = hexA(P.error, CAP.edge.error.alpha); }
+  else ec = hexA(P.edge, CAP.edge.alpha[kk] ?? CAP.edge.alpha.active);
+  edge.style.boxShadow = `inset 0 0 0 ${ew}px ${ec}`;
+  const sh = CAP.shadow[kk==='drag'?'drag':(kk==='rest'?'rest':'active')];
+  bar.style.boxShadow = sh.map(l=>`${l.x}px ${l.y}px ${l.blur}px rgba(0,0,0,${l.alpha})`).join(', ');
+}
+
+let flowToken = 0, noteTimer = null;
+function setState(s, opts={}){
+  if(!opts.keepFlow) flowToken++;
+  clearTimeout(noteTimer);
+  if(s==='rare' && state!=='rare') rareIdx++;
+  const prev = state; s = eff(s); state = s;
+  const d = theme==='dictator', live = s==='hold'||s==='handsfree', wasLive = prev==='hold'||prev==='handsfree';
+  // notes
+  if(NOTE_STATES.includes(s) && !(s==='ok' && !d)){
+    noteSlot ^= 1; const L = noteSlot ? LnB : LnA, O = noteSlot ? LnA : LnB;
+    L.el.innerHTML = noteHTML(s); measure(L); curNote = L;
+    L.op.set(0).to(1, MO.content.crossfade.in); O.op.to(0, MO.content.crossfade.out);
+  } else { curNote = null; LnA.op.to(0, 83); LnB.op.to(0, 83); }
+  // hint
+  if(s==='hover') Lh.op.to(1, MO.content.hint_in.duration, MO.content.hint_in.delay); else Lh.op.to(0, MO.content.hint_out.duration);
+  // meter
+  if(live){ collapse.to(0, wasLive?0:83); if(!wasLive){ Lm.op.set(0).to(1, MO.content.hold_bars_in.duration, prev==='busy'?0:MO.content.hold_bars_in.delay); } lastLoud = NOW; dim.set(1); }
+  else if(s==='busy'){
+    collapse.to(1, wasLive ? MO.content.bars_collapse_to_dots.duration : 0, 0, 'decelerate');
+    if(d) Lm.op.to(0, wasLive ? MO.content.dots_out_for_rocket.duration : 0);
+    else if(!wasLive) Lm.op.set(0).to(1, 83);
+    dim.to(1, 83);
+  } else Lm.op.to(0, 83);
+  // hands-free buttons
+  for(const B of [Lx,Ls]){ if(s==='handsfree'){ if(prev!=='handsfree'){ B.op.set(0).to(1,167,0,'decelerate'); B.sc.set(MO.content.buttons_in.scale_from).to(1,167,0,'decelerate'); } } else B.op.to(0, MO.content.buttons_out.duration); }
+  // rocket
+  if(s==='busy' && d){ Lr.dx.set(0); Lr.sc.set(R.enter.scale_from).to(1, R.enter.duration_ms, 0, 'decelerate'); Lr.op.set(0).to(1, R.enter.duration_ms); }
+  else if(prev==='busy' && d && s==='ok'){ Lr.dx.to(R.exit_to_ok.dx, R.exit_to_ok.duration_ms, 0, 'accelerate'); Lr.op.to(0, 1, R.exit_to_ok.duration_ms); }
+  else Lr.op.to(0, 83);
+  // long text
+  if(s==='busy'){ busyStart = NOW; isLong = false; Llong.op.set(0); } else { if(isLong) Llong.op.to(0,83); isLong = false; }
+  // plain check
+  if(s==='ok' && !d){ Lc.op.set(1); chkDraw.set(0).to(1, 150, 0, 'decelerate'); } else Lc.op.to(0, 83);
+  if(s==='salute') saluteStart = NOW;
+  if(s==='error') shakeStart = NOW;
+  if(s==='hold' && !wasLive) holdStart = NOW;
+  // pill_always = false
+  if(!alwaysShow){ if(s==='rest'){ visOp.to(0,167,0,'decelerate'); visSc.to(0.6,167,0,'decelerate'); } else if(prev==='rest' || visOp.v<1){ visOp.set(visOp.v).to(1,167,0,'decelerate'); visSc.set(visOp.v<0.05?0.6:visSc.v).to(1,167,0,'decelerate'); } }
+  applyKind(kindFor(s));
+  const [tw, th] = targetSize(s), sp = opts.spring || springFor(s, prev);
+  W.use(sp); H.use(sp); W.t = tw; H.t = th;
+  if(opts.snap){ W.snap(); H.snap(); }
+  syncButtons(); wake();
+}
+function setLong(){ isLong = true; Llong.op.set(0).to(1, 83, 60); const [tw,th]=targetSize('busy'); W.use(MO.springs.to_busy); W.t = tw; H.t = th; wake(); }
+
+/* ---------- pointer: hover, drag, buttons ---------- */
+let hoverTimer=null, grabTimer=null, drag=null, home={x:0,y:0}, saved=null;
+function localX(e){ const r = bar.getBoundingClientRect(); return (e.clientX - r.left) / (r.width) * W.x; }
+bar.addEventListener('pointerenter',()=>{ clearTimeout(hoverTimer); if(state==='rest') hoverTimer=setTimeout(()=>{ if(state==='rest') setState('hover'); }, ST.hover.enter_after_ms);
+  grabTimer=setTimeout(()=>bar.classList.add('grab'),400); });
+bar.addEventListener('pointerleave',()=>{ clearTimeout(hoverTimer); clearTimeout(grabTimer); bar.classList.remove('grab'); Lx.el.classList.remove('hov'); Ls.el.classList.remove('hov');
+  if(state==='hover') hoverTimer=setTimeout(()=>{ if(state==='hover') setState('rest'); }, ST.hover.leave_grace_ms); });
+bar.addEventListener('pointermove',e=>{
+  if(state==='handsfree'){ const x=localX(e); Lx.el.classList.toggle('hov', x<32); Ls.el.classList.toggle('hov', x>W.x-32); }
+  if(!drag) return;
+  const dx=e.clientX-drag.cx, dy=e.clientY-drag.cy;
+  if(!drag.on && Math.hypot(dx,dy) > ST.drag.start_after_px && !drag.onButton){ drag.on=true; bar.setPointerCapture(e.pointerId); bar.classList.add('dragging'); dragSc.to(ST.drag.scale, ST.drag.scale_ms, 0, 'decelerate'); applyKind(kind); }
+  if(drag.on){ PX.t = PX.x = drag.px + dx; PY.t = PY.x = drag.py + dy; PX.v = PY.v = 0; wake(); }
+});
+bar.addEventListener('pointerdown',e=>{
+  const x = localX(e), onButton = state==='handsfree' && (x<32 || x>W.x-32);
+  drag = {cx:e.clientX, cy:e.clientY, px:PX.x, py:PY.x, on:false, onButton};
+  if(onButton){ (x<32?Lx:Ls).sc.to(ST.handsfree.pressed_scale, 80, 0, 'decelerate'); wake(); }
+});
+function endDrag(e){
+  if(!drag) return; const d = drag; drag = null;
+  if(d.on){ bar.classList.remove('dragging'); dragSc.to(1, ST.drag.scale_ms, 0, 'decelerate');
+    if(Math.hypot(PX.x-home.x, PY.x-home.y) < ST.drag.snap_home_within_px){ saved=null; PX.t=home.x; PY.t=home.y; } else saved={x:PX.x,y:PY.x};
+    PX.use(MO.springs.drag_settle); PY.use(MO.springs.drag_settle); applyKind(kind); wake(); return; }
+  if(d.onButton){ const x = localX(e); for(const B of [Lx,Ls]) B.sc.to(1, 120, 0, 'decelerate');
+    if(x<32) cancelFlow(); else if(x>W.x-32) releaseFlow(); }
+}
+bar.addEventListener('pointerup', endDrag); bar.addEventListener('pointercancel', endDrag);
+addEventListener('keydown',e=>{ if(e.code==='Escape' && drag && drag.on){ drag.on=false; bar.classList.remove('dragging'); PX.t=drag.px; PY.t=drag.py; drag=null; dragSc.to(1,120); applyKind(kind); wake(); } });
+
+/* ---------- flows ---------- */
+const wait = ms => new Promise(r=>setTimeout(r,ms));
+const DOC = ['Ship the new bar on Friday, after one more pass on the motion.','Ask Sam for the venue list and the bus timings.',
+  'The rocket stays round. Pointy rockets are not allowed.','Call the printer about the brochure proofs.'];
+let docIdx = 0; const paste = ()=>{ $('#doc').textContent += DOC[docIdx++%DOC.length]+' '; };
+async function run(steps){ const my = ++flowToken;
+  for(const [s,ms,fn] of steps){ if(my!==flowToken) return; if(fn) fn(); if(s) setState(s,{keepFlow:true}); if(ms) await wait(typeof ms==='function'?ms():ms); } }
+const speech = ()=>{ if(voice!=='mic') setVoice('speech'); };
+async function releaseFlow(){ await run([['busy',1300],['ok',()=>holdMs('ok'),paste],['rest',0]]); }
+async function cancelFlow(){ await run([['cancel',()=>holdMs('cancel')],['rest',0]]); }
+const FLOWS = {
+  'Dictation': ()=>run([['hold',2800,speech],['busy',1300],['ok',()=>holdMs('ok'),paste],['rest',0]]),
+  'Hands-free': ()=>run([['handsfree',3600,speech],[null,120,()=>Ls.sc.to(.94,80)],[null,0,()=>Ls.sc.to(1,120)],['busy',1300],['ok',()=>holdMs('ok'),paste],['rest',0]]),
+  'Cancel': ()=>run([['handsfree',2200,speech],[null,120,()=>Lx.sc.to(.94,80)],[null,0,()=>Lx.sc.to(1,120)],['cancel',()=>holdMs('cancel')],['rest',0]]),
+  'Say Aladeen': ()=>run([['hold',2200,speech],['busy',1200],['salute',()=>holdMs('salute'),paste],['rest',0]]),
+  'Rare line': ()=>run([['hold',2000,speech],['busy',1200],['rare',()=>holdMs('rare'),paste],['rest',0]]),
+  'Silent mic': ()=>run([['hold',3200,()=>{ if(voice!=='mic') setVoice('silent'); }],['busy',600],['error',()=>holdMs('error')],['rest',0,speech]]),
+  'Slow network': ()=>run([['hold',1800,speech],['busy',7600],['ok',()=>holdMs('ok'),paste],['rest',0]]),
+  'Quick tap': ()=>run([['hold',180],['rest',0]])
+};
+let keyDown = false;
+const isKey = e => e.code==='AltRight' || e.code==='Space';
+addEventListener('keydown',e=>{ if(!isKey(e)) return; e.preventDefault(); if(e.repeat||keyDown) return; keyDown=true;
+  if(state!=='handsfree'){ flowToken++; speech(); setState('hold'); } });
+addEventListener('keyup',e=>{ if(!isKey(e)||!keyDown) return; e.preventDefault(); keyDown=false;
+  if(state!=='hold') return;
+  if(NOW-holdStart < 300) setState('rest',{spring:MO.springs.hover}); else releaseFlow(); });
+
+/* ---------- panel ---------- */
+const STATE_LABELS = [['rest','Rest'],['hover','Hover'],['hold','Hold'],['handsfree','Hands-free'],['busy','Transcribing'],['ok','Pasted'],['error','Error'],['salute','Salute'],['rare','Rare line'],['cancel','Cancelled']];
+function seg(id, items, fn){ const el=$(id); el.innerHTML=''; for(const [k,l] of items){ const b=document.createElement('button'); b.textContent=l; b.dataset.k=k; b.onclick=()=>fn(k); el.appendChild(b); } }
+seg('#states', STATE_LABELS, k=>{ setState(k); });
+seg('#flows', Object.keys(FLOWS).map(k=>[k,k]), k=>FLOWS[k]());
+seg('#themes', [['dictator','Dictator'],['plain','Plain']], k=>{ theme=k; applyTheme(); setState(state); });
+seg('#desks', [['light','Light'],['dark','Dark']], k=>{ desk=k; applyDesk(); syncButtons(); });
+seg('#always', [['on','Always show'],['off','Only while dictating']], k=>{ alwaysShow = k==='on'; if(alwaysShow){ visOp.to(1,167,0,'decelerate'); visSc.to(1,167,0,'decelerate'); } else if(state==='rest'){ visOp.to(0,167,0,'decelerate'); visSc.to(.6,167,0,'decelerate'); } syncButtons(); wake(); });
+seg('#voices', [['speech','Speech'],['silent','Silent'],['loud','Loud'],['mic','My mic']], k=>setVoice(k));
+$('#loud').oninput = e=>{ loud = +e.target.value; };
+function syncButtons(){
+  const on = (id,k)=>document.querySelectorAll(id+' button').forEach(b=>b.classList.toggle('on', b.dataset.k===k));
+  on('#states', state); on('#themes', theme); on('#desks', desk); on('#voices', voice); on('#always', alwaysShow?'on':'off');
+}
+
+/* ---------- voice input (dBFS) ---------- */
+let analyser=null, abuf=null;
+async function setVoice(k){
+  if(k==='mic' && !analyser){
+    try{ const s=await navigator.mediaDevices.getUserMedia({audio:true}); const ac=new AudioContext(); const src=ac.createMediaStreamSource(s);
+      analyser=ac.createAnalyser(); analyser.fftSize=1024; abuf=new Float32Array(analyser.fftSize); src.connect(analyser); } catch(e){ k='speech'; }
+  }
+  voice=k; syncButtons();
+}
+const sp = {t0:0,dur:0,amp:0,gapEnd:0,left:0,words:0};
+function speechDb(t){ // t in s: syllables of 120-260 ms grouped into words, with phrase pauses
+  if(t >= sp.t0 + sp.dur){
+    if(t < sp.gapEnd) return -62 + rnd()*3;
+    if(sp.left<=0){ sp.words++; sp.left = 2+Math.floor(rnd()*4); }
+    sp.left--; sp.t0=t; sp.dur=0.12+rnd()*0.14; sp.amp=0.5+rnd()*0.5;
+    let gap = sp.left>0 ? 0.01+rnd()*0.03 : 0.06+rnd()*0.12;
+    if(sp.left<=0 && sp.words%(4+Math.floor(rnd()*4))===0) gap = 0.35+rnd()*0.35;
+    sp.gapEnd = sp.t0+sp.dur+gap;
+  }
+  const p=clamp((t-sp.t0)/sp.dur), env=Math.pow(Math.sin(Math.PI*p),0.7);
+  return -58 + 44*env*sp.amp + (rnd()-0.5)*3;
+}
+function inputDb(){
+  if(STILL) return +(Q.get('db') || -17);
+  if(voice==='mic' && analyser){ analyser.getFloatTimeDomainData(abuf); let s=0; for(const v of abuf) s+=v*v; return 20*Math.log10(Math.sqrt(s/abuf.length)+1e-9); }
+  if(voice==='silent') return -72 + rnd()*2;
+  return speechDb(NOW/1000) + loud + (voice==='loud'?8:0);
+}
+
+/* ---------- simulation ---------- */
+let L = 0; const hist = [];   // [time, L]
+function Lat(t){ for(let i=hist.length-1;i>=0;i--){ if(hist[i][0]<=t){ const a=hist[i], b=hist[i+1]; if(!b) return a[1]; const f=(t-a[0])/(b[0]-a[0]); return a[1]+(b[1]-a[1])*f; } } return hist.length?hist[0][1]:L; }
+function step(dtms){
+  NOW += dtms; const dt = dtms/1000;
+  for(const s of [W,H,PX,PY]) s.step(dt);
+  for(const v of [collapse,dim,chkDraw,visOp,visSc,dragSc]) v.tick();
+  for(const Ly of LAYERS){ Ly.op.tick(); Ly.sc.tick(); Ly.dx.tick(); }
+  const live = state==='hold'||state==='handsfree';
+  const x = live ? Math.pow(clamp((inputDb()-LV.floor_db)/LV.range_db), LV.gamma) : 0;
+  const tau = x > L ? LV.follower.attack_ms : LV.follower.release_ms;
+  L += (x - L) * (1 - Math.exp(-dtms/tau));
+  hist.push([NOW, L]); while(hist.length && hist[0][0] < NOW - LV.ripple.history_ms - 20) hist.shift();
+  if(live){ if(L >= 0.03) { lastLoud = NOW; if(dim.v<1 && !dim.moving) dim.to(1,167); } else if(NOW-lastLoud > 2500 && dim.v===1 && !dim.moving) dim.to(LB.silent_alpha, 167); }
+  if(state==='busy' && !isLong && NOW-busyStart > ST.busy.long.after_ms) setLong();
+}
+const lastH = new Array(LB.count).fill(LB.min_h);
+function place(Ly, cx, cy, extra=''){
+  const x = Math.round(cx - Ly.w/2) + Ly.dx.v, y = Math.round(cy - Ly.h/2);
+  Ly.el.style.transform = `translate(${x}px,${y}px) scale(${Ly.sc.v})${extra}`;
+}
+function render(){
+  const w = W.x, h = Math.max(1, H.x);
+  // shake on error
+  const sp = NOW - shakeStart, shake = sp < ST.error.shake.duration_ms ? ST.error.shake.amplitude*Math.sin(2*Math.PI*ST.error.shake.cycles*sp/ST.error.shake.duration_ms)*(1-sp/ST.error.shake.duration_ms) : 0;
+  bar.style.width = w+'px'; bar.style.height = h+'px'; bar.style.left = (-w/2 + shake)+'px'; bar.style.borderRadius = (h/2)+'px';
+  bar.style.transform = `scale(${dragSc.v*visSc.v})`; bar.style.opacity = visOp.v;
+  host.style.transform = `translate(${PX.x}px,${PY.x}px)`;
+  // width gate for the current state's content
+  const gate = clamp((w - 0.8*W.t)/(0.2*W.t));
+  const cur = new Set();
+  if(state==='hover') cur.add(Lh); if(state==='hold'||state==='handsfree') cur.add(Lm); if(state==='handsfree'){cur.add(Lx);cur.add(Ls)}
+  if(state==='busy'){ cur.add(theme==='dictator'?Lr:Lm); cur.add(Llong); } if(curNote) cur.add(curNote); if(state==='ok'&&theme!=='dictator') cur.add(Lc);
+  for(const Ly of LAYERS) Ly.el.style.opacity = (Ly.op.v * (cur.has(Ly)?gate:1)).toFixed(3);
+  const gx = isLong ? (-w/2 + 14 + 38) : 0;   // glyph-box centre while "Still transcribing" shows
+  // hint, notes, check
+  place(Lh, 0, 0); place(LnA, 0, 0); place(LnB, 0, 0); place(Lc, 0, 0);
+  $('#chk').style.strokeDasharray = `${chkDraw.v} 1`;
+  $('#chk').setAttribute('stroke', P.content);
+  place(Llong, gx + 38 + 8 + Llong.w/2, 0);
+  // buttons
+  const bx = w/2 - ST.handsfree.cancel.inset - 12;
+  place(Lx, -bx, 0); place(Ls, bx, 0);
+  // meter
+  const maxH = state==='handsfree' ? LB.max_h.handsfree : LB.max_h.hold;
+  const tsec = NOW/1000, swp = SH.cross_ms + SH.gap_ms, ph = (NOW % swp) / SH.cross_ms, c = SH.c_from + (SH.c_to - SH.c_from)*ph;
+  for(let i=0;i<LB.count;i++){
+    let hh;
+    if(state==='hold'||state==='handsfree'||collapse.v<1){
+      const Ld = Lat(NOW - LV.ripple.delay_per_bar_ms*Math.abs(i-6));
+      const n = Ld > 0.05 ? 0.82 + 0.18*Math.sin(2*Math.PI*LV.wobble.hz[i]*tsec + LV.wobble.phase_rad[i]) : 1;
+      const lv = LB.min_h + (maxH - LB.min_h) * Ld * LV.shape[i] * n;
+      if(state==='hold'||state==='handsfree') lastH[i] = lv;
+      hh = lastH[i] + (LB.dot_h_transcribing - lastH[i]) * collapse.v;
+    } else hh = LB.dot_h_transcribing;
+    let a = dim.v;
+    if(state==='busy' && theme!=='dictator' && collapse.v>=1){ const g = ph<=1 ? Math.exp(-0.5*Math.pow((i-c)/SH.sigma,2)) : 0; a = 0.35 + 0.65*g; hh = 3 + g; }
+    bars[i].style.height = hh.toFixed(2)+'px'; bars[i].style.opacity = a.toFixed(3);
+  }
+  place(Lm, gx, 0);
+  // rocket
+  if(Lr.op.v > 0){
+    const bob = R.bob.amp_px * Math.sin(2*Math.PI*NOW/R.bob.period_ms);
+    $('#rk').setAttribute('transform', `translate(2 ${bob.toFixed(3)})`);
+    const n = (Math.sin(2*Math.PI*8.7*tsec) + Math.sin(2*Math.PI*13.1*tsec + 1.3))/2, Lf = 7 + 2*n;
+    $('#flame').setAttribute('d', teardrop(R.flame.nozzle_x, Lf, R.flame.half_w));
+    $('#flame2').setAttribute('d', teardrop(R.flame.nozzle_x, Lf*R.flame.inner.scale, R.flame.half_w*R.flame.inner.scale));
+    for(const l of lines){
+      const span = 76 + l.len; let x = l.x0 - SL.speed_px_s*tsec; x = ((x + 38 + l.len) % span + span) % span - 38 - l.len;
+      const a = SL.alpha * clamp((x + 38)/10) * clamp((38 - (x + l.len))/10);
+      l.el.setAttribute('x', x.toFixed(2)); l.el.setAttribute('width', l.len); l.el.setAttribute('y', l.y - SL.width/2); l.el.setAttribute('opacity', a.toFixed(3));
+    }
+    place(Lr, gx, 0);
+  }
+  // salute: dot pulse and the sweep along the edge
+  const st = NOW - saluteStart, sdot = document.getElementById('sdot');
+  if(sdot){ const P2 = ST.salute.dot_pulse, tot = P2.count*P2.each_ms; const s = st < tot ? 1 + (P2.scale[1]-1)*Math.sin(Math.PI*((st % P2.each_ms)/P2.each_ms)) : 1; sdot.style.transform = `scale(${s.toFixed(3)})`; }
+  const swp2 = ST.salute.sweep, sp2 = st / swp2.duration_ms;
+  if(state==='salute' && sp2 >= 0 && sp2 <= 1){
+    const r = h/2, i = 0.75, d = `M ${w/2} ${i} H ${w-r} A ${r-i} ${r-i} 0 0 1 ${w-r} ${h-i} H ${r} A ${r-i} ${r-i} 0 0 1 ${r} ${i} Z`;
+    sweep.setAttribute('width', w); sweep.setAttribute('height', h); sweep.style.display = '';
+    const pos = 360*sp2, fade = clamp(sp2/0.08)*clamp((1-sp2)/0.12);
+    sweep.querySelectorAll('.sw').forEach((p,k)=>{ const len = [40,24,10][k];
+      p.setAttribute('d', d); p.setAttribute('pathLength', 360); p.setAttribute('fill','none'); p.setAttribute('stroke', P.accent_bright);
+      p.setAttribute('stroke-width', 1.5); p.setAttribute('stroke-linecap','round'); p.setAttribute('opacity', (0.35*fade).toFixed(3));
+      p.setAttribute('stroke-dasharray', `${len} ${360-len}`); p.setAttribute('stroke-dashoffset', (-(pos - len/2)).toFixed(2)); });
+  } else sweep.style.display = 'none';
+  if(!STILL){
+    $('#mtr').style.width = (L*100).toFixed(1)+'%';
+    $('#read').textContent = `${state} · capsule ${w.toFixed(1)} × ${h.toFixed(1)} · level ${L.toFixed(2)}`;
+  }
+}
+let last = 0, running = false;
+function moving(){ return W.moving||H.moving||PX.moving||PY.moving||state==='hold'||state==='handsfree'||state==='busy'||state==='salute'||state==='error'
+  ||[collapse,dim,chkDraw,visOp,visSc,dragSc].some(v=>v.moving)||LAYERS.some(l=>l.op.moving||l.sc.moving||l.dx.moving)||L>0.001; }
+function frame(t){ const dt = Math.min(50, (t-last)||16.7); last = t; step(dt); render(); if(moving()) requestAnimationFrame(frame); else running=false; }
+function wake(){ if(STILL||running) return; running = true; last = performance.now(); requestAnimationFrame(frame); }
+
+/* ---------- placement ---------- */
+function layoutHome(){
+  const sw = stage.clientWidth, shh = stage.clientHeight;
+  host.style.left = (sw/2)+'px'; host.style.top = (shh - 48 - SPEC.window.bottom_gap)+'px';
+  home = {x:0,y:0};
+}
+addEventListener('resize', ()=>{ layoutHome(); render(); });
+
+/* ---------- boot ---------- */
+applyTheme(); applyDesk();
+if(STILL){
+  document.body.classList.add('still');
+  const sc = +(Q.get('scale')||2), cw = +(Q.get('cw')||360), ch = +(Q.get('ch')||110);
+  stage.style.width = cw+'px'; stage.style.height = ch+'px'; stage.style.zoom = sc;
+  layoutHome();
+  let s = Q.get('state') || 'rest';
+  if(s==='rare') rareIdx = -1;
+  const pre = s==='busy' || s==='ok' ? 'hold' : null;     // reach these the way the app does
+  if(pre){ setState(pre,{snap:true}); for(let i=0;i<90;i++) step(1000/60); }
+  if(s==='ok' && theme==='dictator'){ setState('busy'); for(let i=0;i<60;i++) step(1000/60); }
+  setState(s,{snap:true});
+  if(s==='busy' && Q.get('long')) { busyStart = NOW - 7000; step(1); }
+  for(let i=0;i<Math.round((+Q.get('t')||1.37)*60);i++) step(1000/60);
+  if(s==='salute'){ saluteStart = NOW - (+(Q.get('sweep')||245)); }
+  W.snap(); H.snap(); render();
+} else {
+  layoutHome(); setState('rest',{snap:true}); render();
+  const s0 = Q.get('state'), p0 = Q.get('play');
+  if(s0 && ST[s0]) setTimeout(()=>setState(s0), 300); else if(p0 && FLOWS[p0]) setTimeout(()=>FLOWS[p0](), 300);
+}
+})();
+</script>
+</body>
+</html>

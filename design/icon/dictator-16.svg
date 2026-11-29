@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
+<defs><linearGradient id="t" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="16"><stop offset="0" stop-color="#1D6450"/><stop offset="1" stop-color="#0F5A45"/></linearGradient><mask id="g" maskUnits="userSpaceOnUse" x="0" y="0" width="16" height="16"><rect x="5" y="2" width="2" height="7" rx="1" fill="#fff"/><rect x="7" y="5" width="2" height="4" rx="1" fill="#fff"/><rect x="9" y="6" width="2" height="3" rx="1" fill="#fff"/><rect x="11" y="7" width="2" height="2" rx="1" fill="#fff"/><rect x="4" y="8" width="9" height="5" rx="1.5" fill="#fff"/><rect x="3" y="9" width="4" height="2" rx="0.8" fill="#fff"/><rect x="4" y="11" width="3" height="1" rx="0" fill="#000" fill-opacity="0.55"/><rect x="7" y="9" width="1" height="2" rx="0" fill="#000" fill-opacity="0.35"/></mask></defs>
+<rect width="16" height="16" rx="3.5" fill="url(#t)"/>
+<rect width="16" height="16" fill="#F5F3EC" mask="url(#g)"/>
+</svg>

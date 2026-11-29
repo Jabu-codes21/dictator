@@ -1,0 +1,182 @@
+# Dictator: hold-to-talk dictation for Windows
+
+**Install with your AI agent:** point it (Claude Code, Codex, Cursor, any agent that runs PowerShell) at this repo,
+https://github.com/Jabu-codes21/dictator, and say "install Dictator from this repo". It follows
+[INSTALL-FOR-AGENTS.md](INSTALL-FOR-AGENTS.md).
+Want to read along? [SETUP.md](SETUP.md) is the guide for you.
+
+Hold **Right Alt**, speak, let go: the words are typed into whatever app has focus, cleaned up the way you would have
+typed them (fillers out, "Tuesday, no wait, Wednesday" applied, spoken lists become numbered lists). While holding Right Alt,
+tap **Space** to go hands-free (finish with Right Alt + Enter, **Esc** cancels). On a keyboard that types with AltGr
+(German, French, Polish, UK, US-International ...) a new install uses **Right Ctrl** instead, so AltGr keeps working.
+If you speak into one window and switch to another before the text arrives, it goes on the clipboard instead.
+
+**You choose how your voice becomes text.** On first start Dictator checks your PC (processor, memory, graphics card,
+how busy it is) and suggests one of four free ways; nothing is used until you pick:
+
+- **A. Groq, online**, with your own free Groq account (you sign in and copy one key).
+- **B. Your own Cloudflare, online**: Dictator puts its small server on your own free Cloudflare account.
+- **C. On this PC's processor** (Parakeet, offline): nothing leaves the PC, a one-time 650 MB download.
+- **D. On an NVIDIA graphics card** (Whisper, offline), with a caution about heat and other apps using the card.
+
+Everything is free; the agent never pays, never adds a card, and never sees your key. The text of your dictations is
+saved only on your PC, recordings are deleted after 24 hours, and the local ways send nothing out. With an online way,
+only the audio of each dictation goes to the service you picked (with its text for the clean-up, the name of the app
+you are typing into and your "Words to spell right" list); nothing is kept there by Dictator.
+
+## Use
+
+Install once (Start-menu and desktop shortcuts with the Dictator icon, then it starts):
+
+```powershell
+.\install.cmd
+```
+
+(run it in the Dictator folder; `install.cmd "C:\path\to\python.exe"` picks a Python if it cannot find one).
+
+After that: the **Dictator** shortcut (or `dictator.cmd`). Starting it again while it runs opens the window.
+
+| Do | How |
+|---|---|
+| Dictate | hold Right Alt, speak, release |
+| Hands-free | hold Right Alt, tap Space, release; end with Right Alt + Enter; Esc cancels |
+| Meeting notes | click the round button on the bar (hover it), or tray menu → Start meeting notes, or Meetings → Take meeting notes; stop with the bar's ■. When a call app starts using the mic, the bar asks first |
+| Dictate a note | hold your **note key** (Settings → Shortcuts → Dictate a note; none by default), speak, release: the words are saved to Notes with a "Note" tag and **not pasted** (the bar says "Saved to notes") |
+| Open the window | click the tray icon, or `dictator.cmd open [home/notes/transcribe/settings]` |
+| Stop the app | tray menu → Quit Dictator, or `dictator.cmd stop` |
+| Last dictations (IST) | `dictator.cmd notes 20` |
+| Re-run a failed one | `dictator.cmd retry` (text goes to the clipboard) |
+| Word count (and your rank) | `dictator.cmd stats` |
+| Look at the bar in every state | `dictator.cmd pill-demo` (add `--plain` for the plain theme) |
+| Transcribe a file | `dictator.cmd transcribe file.m4a [--srt / --json]` (local Parakeet, CPU) |
+| Is the mic live? | `dictator.cmd mic-test 3` |
+
+Settings live in the window (Settings page) and in `%APPDATA%\dictator\config.json`; the window edits the file
+live. History, `dictator.log` and 24 h of audio are in the same folder.
+
+## Tray icon and window
+
+The Dictator icon sits in the tray. A small dot shows the state: red while you dictate, gold while it transcribes,
+coral for 10 s after a failed one, hollow while paused. Left-click opens the window; right-click (or right-click the
+bar) gives: Open Dictator, Settings, Paste last dictation (back into the app you were in), Pause dictation, Theme,
+Hide bar for 1 hour, Reset bar position, Quit Dictator.
+
+The window (`window.py` + `ui\`) is a local page on 127.0.0.1 (random port, random token, only this PC) shown in an
+Edge app window with the Dictator icon. **Home**: words, time saved against typing at 40 wpm, words per minute, day
+streak (IST), your rank, top apps, recent. **Notes**: every dictation and quick note by day, search, a filter (All / Notes / Dictations / Flagged), copy, "Try again"
+on failed ones, **Play** (while the recording is kept), **Flag** (came out wrong: the row and a copy of its recording
+are kept in `recordings\flagged` and `flags.json` to check later), and a small line under each saying which engine
+heard it, which model cleaned it up and how long it took. **Transcribe**: drop a recording, get TXT / SRT / JSON (Parakeet on this PC, nothing uploaded). **Settings**:
+shortcuts (hold, note, hands-free), period/capitals/fillers, paste or type, microphone (with **Quiet voice boost**: Off / Auto up to +20 dB / Strong up to +32 dB for talking from across the room), language, bar, theme, engine, **Words to spell right** (up to 40 names and terms, sent to the speech-to-text and the clean-up; keep it short, a long list hurts accuracy; with **Learn from my corrections**, on by default: when you fix a name
+Dictator got wrong in the box it just pasted into, within 45 s, the name is added here with a heard-as rule in the
+Dictionary and "Learned: Hormozi" shows on the bar. It reads that box through Windows UI Automation (`uia.py`,
+read-only, never a password box, nothing leaves the PC), learns only names and terms (a capital or a digit, up to 3
+words, close in spelling or sound), lets the oldest learned word go when the 40-word list is full (never one you added),
+and each learned word has Undo), dictionary, **Quick inserts** (say a phrase such as "insert my email" and
+the saved text goes in, alone or mid-sentence; up to 100, phrase 60 / text 4,000 characters; works on every engine, a
+lone phrase skips the clean-up call), **Tone per app** (Chats / Work chat / Email / Everything else, each Formal,
+Casual = no full stop at the end, or Very casual = lower-case starts too; the app group comes from the app, or the tab
+title in a browser, which is never stored; the casing rules run on every engine, the online clean-up also gets one
+tone line; Email puts a greeting and sign-off on their own lines), start when
+you sign in (HKCU Run key), data folder. Closing the window leaves Dictator running in the tray.
+
+## Meeting notes
+
+Both sides of a call, with no bot joining: "You" is your microphone, "Them" is what your speakers or headset play
+(`loopback.py`, Windows WASAPI loopback, read-only). Each side is cut at pauses into 10-30 s pieces; silent pieces are
+skipped; the rest are transcribed while the call runs on the engine you picked (own Groq; own Cloudflare with Whisper
+turbo, ~47 neurons a minute; or Parakeet on this PC). At Stop, a "You" line that only repeats the other side (speaker
+echo) is dropped, and one clean-up-model call writes the title, summary, decisions and action items (Groq's free plan
+allows 8,000 tokens a minute, so a long call goes in parts). Saved in `%APPDATA%\dictator\meetings\<id>.json` and as
+a row on the Meetings page (its own place in the sidebar, apart from Notes), with a page per meeting.
+
+When Zoom, Teams, Webex, Slack, WhatsApp, Discord, or a browser tab titled Meet / Zoom / Teams starts using the mic
+(Windows' privacy record, read every 3 s), the bar asks "take notes?". It never starts on its own; notes started that
+way stop 30 s after the call ends, or after 15 minutes of silence, or 3 hours. Tell the people on the call that you are
+taking notes: in some places everyone has to agree first. Headphones give the cleanest You / Them split.
+
+Privacy: on Parakeet nothing leaves the PC. On an online engine, each piece of audio is sent to your own account,
+answered and forgotten (the Worker stores nothing), and the transcript text once for the summary. Pieces that could
+not be sent are kept for "Try again" and deleted after 24 hours; the notes stay.
+
+## The bar
+
+A small bar always sits at the bottom of the screen, just above the taskbar. Hover it
+for the shortcut. **Drag it to one of three docks**: bottom centre, or the left or right edge of any monitor, where it
+turns into a vertical strip and its words open in a card beside it. While you drag, three landing slots show and the
+nearest lights up; let go and it springs in (Esc puts it back). The dock is remembered (`bar_dock`, `bar_screen`; tray
+→ Reset bar position, or Settings → Position, puts it back at the bottom). While you
+hold Right Alt it grows into white level bars; in hands-free it adds **✕** (cancel) and **■** (stop), both
+clickable; while the words are transcribed it shows a little rocket (plain theme: a shimmer). It never takes focus.
+`"pill_always": false` hides it when idle; `"show_pill": false` turns it off.
+
+## Theme: the dictator gag
+
+A playful mock-dictator theme, on by default; `"theme": "plain"` in `config.json` switches every bit of it off.
+
+- Status word **Aladeen!** (it means both good and bad): a short gold "Aladeen!" after a paste, and in
+  front of every error ("Aladeen! Mic is silent: muted?").
+- While transcribing, a rocket appears with a round nose (the engineers built it round; the leader wanted
+  it pointy). A gold glint sharpens it to a point, then it flies off as your words land. A failed one stays round.
+- Say "Aladeen" in a dictation and the bar salutes: gold edge, gold dot pulse, "Aladeen! Aladeen!".
+- About one dictation in 25 gets a rare line instead ("Aladeen! The keyboard has been overthrown.").
+- `dictator.cmd stats` gives a rank by words dictated: Citizen, Clerk of Decrees (500), Captain (2,000),
+  Colonel (5,000), General (15,000), Supreme Leader (40,000), Admiral General (100,000).
+- Logo: a white-gloved hand, index finger raised (`design\`). Original art: no likeness of any real person, no stills, no logos.
+
+## Files
+
+- `dictator.py`: the app (keyboard hook, recorder, bar, clipboard paste, engines, CLI). `bar.py` draws the bar,
+  `tray.py` the tray icon and menu, `window.py` + `ui\` the main window and the Setup page, `icons.py` every icon
+  size, `setup_tools.py` the PC check and engine setup, `install.cmd` / `dictator.cmd` / `find_python.cmd` the
+  shortcuts and launcher. `vendor\onnx_asr` (MIT) runs the local Parakeet model.
+- `cloud\worker.js`: the small server that `dictator.py setup-cloudflare` puts on YOUR own Cloudflare account (option
+  B), under its own name (`dictator-xxxxxx`), with a random key stored only in `%APPDATA%\dictator\cloud.env`.
+- `tests\`: `check_groq.py` and `check_notes_vocab.py` (no network, temporary data folder), `setup_preview.py` (the
+  Setup page in a sandbox), `e2e.py` (drives the real app with synthetic keys into a test window).
+- `design\`: the logo, icons and the bar's design notes.
+
+## Agents (MCP)
+
+`mcp_server.py` is an MCP server (stdio, JSON-RPC, protocol 2025-06-18, no extra packages) so any MCP client can use
+Dictator: Claude Code, Claude desktop, Cursor, other agents. It reads `%APPDATA%\dictator\history.jsonl` and `config.json`.
+Times are in IST. Nothing is uploaded: `transcribe_file` runs the local Parakeet model.
+
+| Tool | What it does |
+|---|---|
+| `search_notes(query, limit=20)` | Find notes and dictations containing all the words; newest first, with an id |
+| `recent_notes(limit=20, kind="all"\|"note"\|"dictation")` | Latest items |
+| `get_note(id)` | One item in full (id = line index in history.jsonl) |
+| `add_note(text)` | Append a note (shows in Notes, app "mcp"); never edits or deletes |
+| `get_stats(range="7"\|"30"\|"90"\|"all")` | Words, dictations, minutes saved vs 40 wpm, wpm, IST day streak, rank |
+| `get_dictionary` / `add_word(say, write)` / `add_vocabulary(word)` | Read and extend the dictionary and spelling hints |
+| `transcribe_file(path, format="txt"\|"srt"\|"json")` | Local transcription of an audio or video file |
+
+The running app reads `config.json` when it starts (or when Settings changes it), so `add_word` and `add_vocabulary`
+apply after an app restart or a change in Settings.
+
+Register it (use the full path to `python.exe` and to this folder):
+
+```
+claude mcp add dictator -- "C:\path\to\python.exe" "C:\path\to\Dictator\mcp_server.py"
+```
+
+Claude desktop (`%APPDATA%\Claude\claude_desktop_config.json`) or Cursor (`%USERPROFILE%\.cursor\mcp.json`):
+
+```json
+{ "mcpServers": { "dictator": { "command": "C:\\path\\to\\python.exe", "args": ["C:\\path\\to\\Dictator\\mcp_server.py"] } } }
+```
+
+Any other client: a stdio server, command `<python.exe> <Dictator folder>\mcp_server.py`, no arguments.
+
+## Licence
+
+MIT (`LICENSE`): use it, change it, share it. The work by others that Dictator includes or downloads, and
+the licence of each, is listed in `NOTICES.md`.
+
+## Install with an AI agent
+
+Point your agent (Claude Code, Codex, Cursor, anything that can run PowerShell) at this repo and say "install Dictator
+from this repo". It follows `INSTALL-FOR-AGENTS.md`: checks Python 3.12, installs the packages, runs `install.cmd`,
+checks the tray icon and the microphone, then the Setup page (or the agent, if you prefer) checks your PC, suggests a
+way and lets you choose. It never pays, never enters payment details and never prints your key.

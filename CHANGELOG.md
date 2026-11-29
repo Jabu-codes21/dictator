@@ -1,0 +1,137 @@
+# Dictator changelog
+
+## How to release (owner)
+1. Change `VERSION` at the top of `dictator.py` (1.2.0 -> 1.3.0 for new features, 1.2.1 for fixes only).
+2. Add a section below with what changed, in plain words.
+   Release gate (review item 18): the offline checks (`tests\check_*.py`) ALL PASS; for a release that touches the
+   keyboard, paste, mic or bar, also `tests\e2e.py` on a quiet PC (needs the owner's hands-off OK), one dictation
+   from the Start-menu shortcut on each engine in use, and one drag to each dock by hand. Say in the section which
+   of these were not done.
+3. Commit and push to `main`, then tag and publish:
+   `git tag v1.3.0` · `git push origin v1.3.0` · `gh release create v1.3.0 --notes-file <that section>`
+   (an agent can do all three: "release Dictator 1.3.0").
+4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
+   If `requirements.txt` changed, they run `install.cmd` once.
+
+## 1.4.3 (29 Nov 2026)
+- Dictator is open source under the MIT licence (`LICENSE`); `NOTICES.md` lists the work by others it uses. The
+  public repo starts with a fresh history, and the notes and research that were only for the owner stay off it.
+- `dictator.cmd update` copes with that: a copy cloned before 29 Nov 2026 moves to the new history once, keeps its old
+  commit on a local `before-<date>` branch and keeps untracked files. It refuses (and changes nothing) when a file
+  Dictator tracks was changed by hand. A copy still on 1.4.2 or older fails its first update with "Not possible to
+  fast-forward": in the Dictator folder run `git fetch origin` then `git reset --hard origin/main` (or clone it
+  again), and `dictator.cmd update` works from then on.
+- Own Cloudflare server: the Worker's key is now the secret `DICTATOR_TOKEN`. A server set up with Setup keeps
+  working as it is. If you deploy `cloud\worker.js` by hand, run Setup again afterwards so the key has the new name.
+- Removed two one-time moves of settings from before 1.0 (an old app-data folder name and an old hands-free key).
+- Tests: `tests\check_update.py` (new; throw-away git repos), `tests\check_features.py` and
+  `tests\features_preview.py` (renamed), test speech in `tests\audio` made again from neutral sentences
+  (`tests\make_audio.ps1`).
+- Not done for this release: `tests\e2e.py` with the new test speech (needs the owner's hands-off OK), a dictation
+  per engine from the shortcut, a hand drag per dock. No change to the keyboard, paste, mic or bar code.
+
+## 1.4.2 (29 Nov 2026)
+Fixes from the night review of 1.4.0, P1 9-17.
+- Spoken lists ("first email Ravi, second fix the login bug ...") now come out as numbered lists: the safety check
+  no longer throws the clean-up away for dropping "first / second / third". Short sentences and Hindi clean-up pass
+  it too; a reply or a cut-down text is still refused.
+- Filler removal keeps real words: "5 mm", "HM Revenue", "UM", names like "Ah Kow". Hmm / mm / ah go only at the
+  start of a sentence or before a comma; um / uh / erm as before.
+- Meeting notes in a browser call keep going while you look at another tab: the call counts as on while that
+  browser still holds the mic. Notes you start by hand stop only when you stop them.
+- A meeting cut off by a crash, `dictator.cmd stop` / `update`, sign-out or power loss is listed in Meetings at the
+  next start ("ended unexpectedly"), with everything up to the last autosave. `stop` and `update` now ask Dictator to
+  quit the way the tray does (notes saved) and force it only after 20 s.
+- Notes has a Delete button on every row, and Settings > Startup and data has Save what I dictate (off = pasted and
+  not kept, only counted for Home), Keep dictations for (until deleted / 30 / 7 / 1 days) and Clear all. Deleted
+  rows keep their place in the history file, so nothing else moves.
+- A start-up failure is no longer silent: it goes into `dictator.log` (a line with CRASH) and, from the shortcut, a
+  message box says so. A thread that dies is logged too. install.cmd also checks tkinter, huggingface_hub and
+  faster_whisper, offers to install missing packages itself, and says when Dictator did not start.
+- `requirements.txt` now has upper bounds and leaves out the onnxruntime versions the bundled onnx-asr refuses.
+- `dictator.py uninstall` removes the shortcuts and start-at-login (keeps the folder and your data). New
+  `NOTICES.md` lists the third-party licences (Parakeet needs NVIDIA attribution).
+- Release gate written into "How to release". Not done for this release: `tests\e2e.py` (needs the owner's
+  hands-off OK), a dictation per engine from the shortcut, a hand drag per dock.
+
+## 1.4.1 (29 Nov 2026)
+Fixes from the night review of 1.4.0, P0 1-3 and P1 4-8.
+- AltGr keyboards (German, French, Polish, UK, US-International ...): a new install there uses Right Ctrl to dictate,
+  so AltGr keeps typing @, € and accented letters. An existing install keeps its key, and Settings > Shortcuts says
+  what Right Alt costs on that keyboard. When Right Alt is the key, the hidden Left Ctrl that Windows sends in front of
+  AltGr is hidden too, so apps no longer see Ctrl (AltGr+Q used to arrive as Ctrl+Q). English (India) counts as a
+  normal keyboard: its AltGr only adds transliteration marks.
+- Learn from my corrections: one fix now only adds the word to Words to spell right (a hint, never a rewrite). The
+  same fix a second time makes the Dictionary rule, and the bar shows it ("Learned: her mozi -> Hormozi"). Days,
+  months and words already in your list are never turned into rules, so changing Tuesday to Thursday once no longer
+  rewrites every later Tuesday.
+- The first download of a local model no longer crashes when Dictator was started from its shortcut (no console).
+- The text goes where you spoke: if the focus moved to another window while it was transcribing, the text goes on
+  the clipboard and the bar says "Focus moved: copied, press Ctrl+V".
+- A busy clipboard (a clipboard manager, Remote Desktop) no longer pastes your OLD clipboard: Dictator types the
+  words instead, and never empties the clipboard when it could not read it.
+- Windows that run as administrator (an admin terminal, Task Manager, installers) refuse the paste: the text now goes
+  on the clipboard with "Admin window: copied, press Ctrl+V" instead of vanishing behind an "Aladeen!".
+- A key released on the lock screen, a UAC prompt, Ctrl+Alt+Del or an admin window no longer leaves the mic open:
+  the dictation finishes by itself. A held key also stops after 10 minutes even with "No limit", and new installs
+  stop after 5 minutes (the bar warns 10 s before).
+- The first word is no longer cut: the microphone library loads at start, and after a dictation the mic stays ready
+  for 20 s, so the next press starts at once with the 0.4 s just before it (Settings > Microphone > Keep the mic
+  ready: Off / 20 s / 1 min).
+
+## 1.4.0 (28 Nov 2026)
+- The bar docks instead of floating anywhere: bottom centre (as before), or the left or right edge of any monitor.
+  Drag it and three landing slots appear; the one nearest the pointer lights up and pulls the bar in a little. Let
+  go and it springs into place, turning from a horizontal bar into a vertical one on the way. Esc during a drag puts
+  it back.
+- On a side the bar is a vertical strip: the level bars run along it, hands-free has stop on top and cancel below,
+  and the rocket points up and flies off the top. Anything with words (the hint, notices, errors, "Aladeen!", the
+  meeting timer, "Call in Zoom: take notes?") opens in a card beside it, so it stays readable.
+- The dock and monitor are remembered (`bar_dock`, `bar_screen`); an old free position moves once to its nearest
+  dock. Tray > Reset bar position and Settings > Position put it back at the bottom; Settings shows which edge it is on.
+- The meeting timer no longer flickers its stop button every second.
+
+## 1.3.1 (28 Nov 2026)
+- Meetings has its own page in the sidebar, between Notes and Transcribe: every call newest first (title, IST time,
+  app, length, action items, pieces not heard, first summary line), search, and the live banner (Take meeting notes /
+  Taking notes with the running time, lines so far, Open and Stop). A meeting's page sits under Meetings and its
+  back link goes there.
+- Notes is back to dictations and quick notes only: no Meetings filter, no meeting rows, no meeting banner.
+- The bar's open click on the notes capsule, and the first-time "tell the others" notice, open Meetings.
+- Fix: leaving a live meeting's page no longer lets its refresh redraw the window as an empty "Meeting" page.
+
+## 1.3.0 (28 Nov 2026)
+- Meeting notes: Dictator hears both sides of a call (your mic, and what your speakers play) with no bot joining.
+  Start and stop from the bar's new round button, the tray menu, or Notes. While notes are on, the bar shows a red
+  dot and the running time, even if the bar is set to hide.
+- When Zoom, Teams, Meet, WhatsApp or another call app starts using the mic, the bar asks "Call in Zoom: take
+  notes?" with Take notes / not now. It never starts by itself (Settings > Meeting notes to switch the question off).
+  Notes started that way stop 30 s after the call ends.
+- Each side is cut at pauses into 10-30 s pieces and transcribed during the call on the engine you picked (your own
+  Cloudflare uses Whisper turbo for meetings: about 2,800 of the 10,000 free neurons per hour of talk). Silent
+  pieces are skipped. At Stop: a You / Them transcript (speaker echo removed), and one call writes a title, summary,
+  decisions and action items. Heard on this PC: rule-picked possible actions, and "Summarise online" (text only,
+  after a click) if an online engine is set up.
+- Notes: a Meetings filter and a page per meeting: summary, action items (Copy), decisions, transcript with IST
+  times, rename the title and the other side, Copy all, Save .md / .txt, Try again for pieces that could not be sent.
+- Privacy: online engines answer each piece and keep nothing; notes stay on your PC; audio kept for Try again is
+  deleted after 24 hours. Meetings do not count as dictated words on Home.
+- The rocket gag: the round-nosed rocket now gets its nose sharpened to a point (with a gold glint) before it flies
+  off, as the leader ordered. A failed dictation leaves it round.
+- Own Cloudflare users: run `wrangler deploy` in `cloud\` (or Setup again) for the summary route.
+
+## 1.2.0 (28 Nov 2026)
+- Learn from my corrections: fix a name Dictator got wrong right after it pastes, and it is added to "Words to spell
+  right" with a heard-as rule ("Learned: Hormozi" on the bar). Reads only that text box, for 45 s, through Windows UI
+  Automation; never a password box; nothing leaves the PC. Settings: on/off switch and Undo per learned word.
+  Checked on plain Windows boxes and on Chromium text and rich-text boxes (Chrome, Edge, Gmail, WhatsApp Web, Electron).
+- Version number in Settings; `dictator.cmd update` and `dictator.cmd version`.
+
+## 1.1.0 (28 Nov 2026)
+- Quick inserts: say a saved phrase ("insert my email") and its text goes in, alone or mid-sentence.
+- Tone per app: Chats / Work chat / Email / Everything else, each Formal, Casual or Very casual.
+- Notes: which engine heard each dictation and how long it took, Play, Flag, and a Flagged filter.
+
+## 1.0.0 (28 Nov 2026)
+- First version for friends: Setup page (the owner picks Groq, own Cloudflare, or on-this-PC), Home stats, Notes,
+  Transcribe, Settings, Words to spell right, Dictionary, MCP server, hands-free and note shortcuts.

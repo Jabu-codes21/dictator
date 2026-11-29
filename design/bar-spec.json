@@ -1,0 +1,818 @@
+{
+  "name": "Dictator bar",
+  "version": 2,
+  "date": "2026-11-27",
+  "aligned_with": "design/DESIGN-LANGUAGE.md (written 2026-11-27 23:30 IST). Every number below follows it; where it was silent this file adds a number, and the few deliberate differences are listed in differences_from_design_language.",
+  "source_of_truth": "This file. design/bar-prototype.html embeds an exact copy in its script tag with id spec and reads every number from it.",
+  "units": "effective px (epx) at 100% Windows display scale; multiply lengths by dpi/96 at draw time. Times in ms. Colours are sRGB hex; alpha 0..1 given separately.",
+  "window": {
+    "w": 408,
+    "h": 88,
+    "margin": 24,
+    "anchor": "capsule bottom-centre. Capsule bottom edge sits bottom_gap above the work area's bottom (SPI_GETWORKAREA) and never moves; the capsule grows up and out.",
+    "bottom_gap": 10,
+    "window_bottom": "work_area.bottom - bottom_gap + margin (the window's lower 14 px overlap the taskbar; WM_NCHITTEST returns HTTRANSPARENT outside the capsule so they never eat clicks)",
+    "ex_style": "WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST; answer WM_MOUSEACTIVATE with MA_NOACTIVATE",
+    "max_capsule_w": 360
+  },
+  "palettes": {
+    "dictator": {
+      "ink": "#0B0F0D",
+      "raised": "#0F5A45",
+      "edge": "#34B386",
+      "content": "#F5F3EC",
+      "content2": "#A9B0AB",
+      "accent": "#E3B341",
+      "accent_bright": "#FFE7A8",
+      "stop": "#E5484D",
+      "stop_hover": "#E7575B",
+      "error": "#FF6B5E"
+    },
+    "plain": {
+      "ink": "#111113",
+      "raised": "#1E1E21",
+      "edge": "#FFFFFF",
+      "content": "#F4F4F5",
+      "content2": "#A6A6AD",
+      "accent": "#4CC2FF",
+      "accent_bright": "#BFE8FF",
+      "stop": "#E5484D",
+      "stop_hover": "#E7575B",
+      "error": "#FF6B6B"
+    },
+    "notes": "stop_hover = stop mixed 8% toward white. accent_bright is the salute sweep highlight (dictator only in practice). Plain accent = Windows accent colour when readable, fallback #4CC2FF; the plain bar itself never shows accent. Dictator theme (28 Nov: a bit of emerald in the pill to go with the logo): contour is brand emerald #34B386 at 3x the edge alpha (capped 0.6), keycap chip and cancel button are the logo tile green #0F5A45."
+  },
+  "capsule": {
+    "shape": "stadium, radius = height / 2 at every frame (never a rounded-rectangle moment)",
+    "fill_alpha": {
+      "active": 0.94,
+      "rest": 0.72,
+      "drag": 0.9
+    },
+    "fill": "palette.ink, flat: no gradient, no gloss",
+    "edge": {
+      "width": 1,
+      "position": "inside the shape, on whole device pixels",
+      "color": "palette.edge",
+      "alpha": {
+        "active": 0.12,
+        "rest": 0.16,
+        "hover": 0.2,
+        "drag": 0.2
+      },
+      "salute": {
+        "color": "palette.accent",
+        "alpha": 1.0,
+        "width": 1.5
+      },
+      "error": {
+        "color": "palette.error",
+        "alpha": 0.55,
+        "width": 1
+      }
+    },
+    "shadow": {
+      "active": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.22
+        },
+        {
+          "x": 0,
+          "y": 4,
+          "blur": 14,
+          "alpha": 0.26
+        }
+      ],
+      "rest": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.16
+        }
+      ],
+      "drag": [
+        {
+          "x": 0,
+          "y": 0,
+          "blur": 2,
+          "alpha": 0.22
+        },
+        {
+          "x": 0,
+          "y": 8,
+          "blur": 24,
+          "alpha": 0.32
+        }
+      ],
+      "color": "#000000",
+      "blur_meaning": "CSS box-shadow blur radius; Gaussian sigma = blur / 2. Pillow: blur once per capsule height at start-up and three-slice it, never per frame."
+    },
+    "style_change": {
+      "duration": 167,
+      "curve": "decelerate",
+      "applies_to": "fill alpha, edge colour/alpha/width, shadow"
+    },
+    "content_inset": 14
+  },
+  "type": {
+    "font_file": "C:\\Windows\\Fonts\\SegUIVar.ttf (fallback segoeui.ttf / seguisb.ttf). Never copy it into the repo.",
+    "hint": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Regular Small",
+      "size": 12,
+      "line": 16,
+      "wght": 400,
+      "color": "content2"
+    },
+    "notice": {
+      "css_family": "Segoe UI Variable Text",
+      "pillow_instance": "Regular",
+      "size": 13,
+      "line": 16,
+      "wght": 400,
+      "color": "content"
+    },
+    "status_word": {
+      "css_family": "Segoe UI Variable Text",
+      "pillow_instance": "Semibold Text",
+      "size": 13,
+      "line": 16,
+      "wght": 600,
+      "color": "accent",
+      "text": "Aladeen!"
+    },
+    "keycap": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Semibold Small",
+      "size": 11,
+      "line": 14,
+      "wght": 600,
+      "color": "content"
+    },
+    "still_transcribing": {
+      "css_family": "Segoe UI Variable Small",
+      "pillow_instance": "Regular Small",
+      "size": 12,
+      "wght": 400,
+      "color": "content2"
+    },
+    "rules": "text drawn at final device resolution (never supersampled), baseline snapped to a whole pixel, horizontally centred then rounded to a whole pixel; sentence case; letter-spacing 0"
+  },
+  "states": {
+    "rest": {
+      "w": 44,
+      "h": 8,
+      "content": "none",
+      "animation": "none (a resting bar never breathes)"
+    },
+    "hover": {
+      "w": 172,
+      "h": 28,
+      "only_from": "rest",
+      "enter_after_ms": 80,
+      "leave_grace_ms": 120,
+      "content": [
+        "Hold",
+        "chip(Right Alt)",
+        "to dictate"
+      ],
+      "gap": 4,
+      "chip": {
+        "h": 18,
+        "radius": 4,
+        "pad_x": 6,
+        "fill": "raised"
+      },
+      "cursor": "arrow; open hand after 400 ms on the bar"
+    },
+    "hold": {
+      "w": 104,
+      "h": 32,
+      "content": "13 level bars, max_h 20"
+    },
+    "handsfree": {
+      "w": 164,
+      "h": 36,
+      "content": "cancel, 13 level bars (max_h 22, exactly centred), stop",
+      "layout": "6 + 24 + 14.5 + 75 + 14.5 + 24 + 6 = 164",
+      "cancel": {
+        "d": 24,
+        "inset": 6,
+        "fill": "raised",
+        "fill_hover": [
+          "#FFFFFF",
+          0.14
+        ],
+        "glyph": "two 1.5 px round-capped strokes, 12 px glyph box: from (-4,-4) to (4,4) and (4,-4) to (-4,4) about the button centre",
+        "glyph_color": "content2",
+        "glyph_color_hover": "content"
+      },
+      "stop": {
+        "d": 24,
+        "inset": 6,
+        "fill": "stop",
+        "fill_hover": "stop_hover",
+        "glyph": "8 x 8 square, corner radius 2",
+        "glyph_color": "#FFFFFF"
+      },
+      "pressed_scale": 0.94,
+      "enter": "buttons scale 0.6 -> 1 and fade in, 167 ms decelerate",
+      "hit_targets": "32 x 36 each: the whole end of the capsule"
+    },
+    "busy": {
+      "w": 104,
+      "h": 32,
+      "glyph_box_w": 76,
+      "content": {
+        "dictator": "rocket",
+        "plain": "13 dots with a travelling highlight"
+      },
+      "long": {
+        "after_ms": 6000,
+        "text": "Still transcribing",
+        "gap": 8,
+        "w": "14 + 76 + 8 + text_w + 14, rounded up to even",
+        "layout": "glyph box keeps its left edge at the content inset (glyph centre x = -w/2 + 14 + 38), text to its right"
+      }
+    },
+    "ok": {
+      "dictator": {
+        "w": 104,
+        "h": 32,
+        "hold_ms": 900,
+        "content": "status word 'Aladeen!' centred"
+      },
+      "plain": {
+        "w": 56,
+        "h": 32,
+        "hold_ms": 600,
+        "content": "check mark drawn on over 150 ms, left to right",
+        "check": {
+          "box": 14,
+          "path": "M -5 0.2 L -1.7 3.5 L 5 -3.3",
+          "stroke": 1.5,
+          "cap": "round",
+          "join": "round",
+          "color": "content"
+        }
+      },
+      "interrupt": "a new dictation during the hold goes straight to hold"
+    },
+    "notice": {
+      "w": "text_w + 32, min 104, max 360, rounded up to even",
+      "h": 32,
+      "hold_ms": "1200 + 45 * chars, cap 5000",
+      "overflow": "one line; cut with an ellipsis beyond 360"
+    },
+    "rare": {
+      "layout": "notice",
+      "hold_ms": 1800,
+      "content": "status word 'Aladeen!' + ' ' + one rare line in content colour",
+      "theme": "dictator only"
+    },
+    "cancel": {
+      "layout": "notice",
+      "hold_ms": 1200,
+      "text": {
+        "dictator": "Aladeen. Cancelled.",
+        "plain": "Cancelled"
+      },
+      "color": "content (not gold: gold means done)"
+    },
+    "salute": {
+      "w": 164,
+      "h": 32,
+      "hold_ms": 1600,
+      "theme": "dictator only (plain: does not exist)",
+      "content": "6 px accent dot, 8 px gap, 'Aladeen! Aladeen!' in status_word style",
+      "edge": "accent 1.5 px",
+      "dot_pulse": {
+        "count": 2,
+        "each_ms": 300,
+        "scale": [
+          1.0,
+          1.35,
+          1.0
+        ],
+        "curve": "sine in-out"
+      },
+      "sweep": {
+        "arc_deg": 40,
+        "duration_ms": 700,
+        "count": 1,
+        "start": "top centre, clockwise",
+        "color": "accent_bright",
+        "drawing": "a highlight along the edge path measured in path length (path normalised to 360 units, so 40 units = the 40-degree arc); feathered: three stacked dashes, lengths 40 / 24 / 10 centred on the same point, each alpha 0.35, width 1.5, round caps"
+      },
+      "enter_spring": "salute (bounce 0.30), the only overshoot"
+    },
+    "error": {
+      "w": "text_w + 46 (= 16 + dot 6 + gap 8 + text + 16), max 360, rounded up to even",
+      "h": 32,
+      "dot": {
+        "d": 6,
+        "gap": 8,
+        "color": "error"
+      },
+      "content": {
+        "dictator": "dot, status word 'Aladeen!', ' Mic is silent: muted?' in content",
+        "plain": "dot, 'Mic is silent: muted?'"
+      },
+      "edge": "error at 55%",
+      "shake": {
+        "amplitude": 4,
+        "cycles": 2,
+        "duration_ms": 240,
+        "formula": "dx = 4 * sin(2*pi*2*p) * (1 - p), p = t / 240"
+      },
+      "hold_ms": "3500 + 45 * chars, cap 7000; hover pauses; click dismisses"
+    },
+    "drag": {
+      "start_after_px": 4,
+      "scale": 1.04,
+      "scale_ms": 120,
+      "fill_alpha": 0.9,
+      "edge_alpha": 0.2,
+      "shadow": "capsule.shadow.drag",
+      "snap_home_within_px": 24,
+      "release_spring": "drag_settle",
+      "cursor": "closed hand",
+      "esc": "puts it back"
+    }
+  },
+  "text_widths_at_100pct": {
+    "hint": 128,
+    "Aladeen!": 53,
+    "Aladeen! Aladeen!": 110,
+    "Aladeen! Mic is silent: muted?": 173,
+    "longest rare line (42 chars)": 265
+  },
+  "level_bars": {
+    "count": 13,
+    "w": 3,
+    "gap": 3,
+    "pitch": 6,
+    "group_w": 75,
+    "radius": 1.5,
+    "min_h": 4,
+    "max_h": {
+      "hold": 20,
+      "handsfree": 22
+    },
+    "dot_h_transcribing": 3,
+    "color": "content",
+    "alpha": 1.0,
+    "silent_alpha": 0.55,
+    "align": "vertically centred on the capsule centre line, growing both ways; heights not rounded to whole px (supersampled grid)"
+  },
+  "level": {
+    "input": "RMS every 10 ms",
+    "map": "x = clamp((dBFS + 52) / 40, 0, 1) ** 0.8",
+    "floor_db": -52,
+    "range_db": 40,
+    "gamma": 0.8,
+    "follower": {
+      "attack_ms": 30,
+      "release_ms": 180,
+      "formula": "a = 1 - exp(-dt / tau); L += (x - L) * a; tau = attack when rising, release when falling"
+    },
+    "ripple": {
+      "history_ms": 150,
+      "delay_per_bar_ms": 12,
+      "formula": "bar i reads L from 12 ms * |i - 6| ago"
+    },
+    "shape": [
+      0.3822,
+      0.4724,
+      0.6027,
+      0.7473,
+      0.8776,
+      0.9678,
+      1.0,
+      0.9678,
+      0.8776,
+      0.7473,
+      0.6027,
+      0.4724,
+      0.3822
+    ],
+    "shape_formula": "s[i] = 0.35 + 0.65 * cos(pi * (i - 6) / 14) ** 2",
+    "wobble": {
+      "hz": [
+        2.9,
+        3.27,
+        3.64,
+        4.01,
+        4.38,
+        4.75,
+        5.12,
+        5.49,
+        5.86,
+        6.23,
+        6.6,
+        6.97,
+        7.34
+      ],
+      "phase_rad": [
+        0.0,
+        1.7,
+        3.4,
+        5.1,
+        6.8,
+        8.5,
+        10.2,
+        11.9,
+        13.6,
+        15.3,
+        17.0,
+        18.7,
+        20.4
+      ],
+      "formula": "n[i] = 0.82 + 0.18 * sin(2*pi*hz[i]*t + phase[i]), only when L > 0.05 (else 1)"
+    },
+    "height": "h[i] = min_h + (max_h - min_h) * L_delayed[i] * s[i] * n[i]",
+    "silence_cue": "L < 0.03 for 2500 ms while recording: bars to 55% alpha (167 ms)"
+  },
+  "rocket": {
+    "theme": "dictator, busy state",
+    "size": "30 x 12 (body + nose + fins; flame extra)",
+    "origin": "rocket centre; placed 2 px right of the glyph-box centre (x = +2), y = bob",
+    "body": {
+      "path": "M -7 -4.5 H 5 V 4.5 H -7 A 2 2 0 0 1 -9 2.5 V -2.5 A 2 2 0 0 1 -7 -4.5 Z",
+      "desc": "x -9 to +5, y -4.5 to +4.5, rear corners r 2; the front corners are square because the nose covers them",
+      "fill": "#F4EEDD"
+    },
+    "nose": {
+      "path": "M 5 -4.5 A 4.5 4.5 0 0 1 5 4.5 Z",
+      "desc": "full half-circle, centre (5, 0), r 4.5: a dome, never a point",
+      "fill": "#D8432F"
+    },
+    "fins": {
+      "top": [
+        [
+          -9,
+          -4.5
+        ],
+        [
+          -4,
+          -4.5
+        ],
+        [
+          -12,
+          -8
+        ]
+      ],
+      "bottom": "top mirrored in y",
+      "fill": "#D8432F",
+      "stroke_w": 1.6,
+      "rounding": "stroked 1.6 px in the same colour with round joins (corner radius 0.8, so the tips read soft, not spiky)",
+      "z": "behind the body"
+    },
+    "porthole": {
+      "cx": 0,
+      "cy": 0,
+      "r": 1.75,
+      "fill": "#2B6F9E",
+      "ring": {
+        "width": 0.75,
+        "color": "#D7D1C3"
+      }
+    },
+    "flame": {
+      "nozzle_x": -9,
+      "half_w": 2.5,
+      "length": "L = 7 + 2 * n(t), n = (sin(2*pi*8.7*t) + sin(2*pi*13.1*t + 1.3)) / 2",
+      "path": "teardrop: M x0 -hw C x0-0.45L -hw, x0-0.8L -0.45hw, x0-L 0 C x0-0.8L 0.45hw, x0-0.45L hw, x0 hw Z (x0 = nozzle_x, hw = half_w)",
+      "fill": "#F08A2E",
+      "inner": {
+        "scale": 0.6,
+        "fill": "#E3B341"
+      },
+      "z": "behind fins"
+    },
+    "bob": {
+      "amp_px": 1,
+      "period_ms": 1300,
+      "curve": "sine"
+    },
+    "speed_lines": {
+      "count": 3,
+      "len": [
+        6,
+        4,
+        8
+      ],
+      "y": [
+        -9,
+        2,
+        9
+      ],
+      "speed_px_s": 90,
+      "direction": "right to left",
+      "width": 1,
+      "cap": "round",
+      "color": "content",
+      "alpha": 0.3,
+      "gradient": "alpha 1 at the leading (left) end to 0 at the trailing end, times alpha",
+      "span": "the 76 px inner width (x -38..+38 of the glyph box); fade in/out over the last 10 px at each end",
+      "start_x": [
+        30,
+        4,
+        -22
+      ],
+      "z": "behind the rocket"
+    },
+    "enter": {
+      "scale_from": 0.85,
+      "duration_ms": 167,
+      "curve": "decelerate",
+      "fade": "linear 167 ms"
+    },
+    "exit_to_ok": {
+      "dx": 64,
+      "duration_ms": 167,
+      "curve": "accelerate",
+      "note": "flies right and out of the clip while 'Aladeen!' fades in"
+    },
+    "exit_to_error": "fade out 83 ms",
+    "reduced_motion": "static rocket, no lines, no bob"
+  },
+  "shimmer": {
+    "theme": "plain, busy state",
+    "dots": "the 13 level bars collapsed to 3 px dots",
+    "alpha": "0.35 + 0.65 * g",
+    "g": "exp(-0.5 * ((i - c) / 1.6) ** 2)",
+    "sigma": 1.6,
+    "c_from": -4,
+    "c_to": 16,
+    "cross_ms": 1100,
+    "gap_ms": 250,
+    "curve": "linear",
+    "peak_growth": "h = 3 + 1 * g",
+    "reduced_motion": "dots still at 70% alpha"
+  },
+  "motion": {
+    "curves": {
+      "decelerate": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "accelerate": [
+        1,
+        0,
+        1,
+        1
+      ],
+      "point_to_point": [
+        0.55,
+        0.55,
+        0,
+        1
+      ],
+      "linear": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    "durations": {
+      "fade": 83,
+      "small": 167,
+      "resize": 250,
+      "large": 333
+    },
+    "spring_model": "Apple (duration d, bounce b), mass 1: stiffness = (2*pi/d)^2, damping = 4*pi*(1-b)/d. Semi-implicit Euler, fixed 4 ms sub-steps driven by real elapsed time, dt clamped to 50 ms; settled when |offset| < 0.05 px and |speed| < 0.5 px/s. Width, height and position each have their own spring and keep their velocity when retargeted.",
+    "springs": {
+      "expand_to_hold": {
+        "duration_ms": 220,
+        "bounce": 0.1,
+        "stiffness": 815.7,
+        "damping": 51.41,
+        "mass": 1
+      },
+      "to_handsfree": {
+        "duration_ms": 250,
+        "bounce": 0.1,
+        "stiffness": 631.7,
+        "damping": 45.24,
+        "mass": 1
+      },
+      "to_busy": {
+        "duration_ms": 250,
+        "bounce": 0.0,
+        "stiffness": 631.7,
+        "damping": 50.27,
+        "mass": 1
+      },
+      "to_notice": {
+        "duration_ms": 250,
+        "bounce": 0.0,
+        "stiffness": 631.7,
+        "damping": 50.27,
+        "mass": 1
+      },
+      "salute": {
+        "duration_ms": 250,
+        "bounce": 0.3,
+        "stiffness": 631.7,
+        "damping": 35.19,
+        "mass": 1
+      },
+      "to_rest": {
+        "duration_ms": 300,
+        "bounce": 0.0,
+        "stiffness": 438.6,
+        "damping": 41.89,
+        "mass": 1
+      },
+      "hover": {
+        "duration_ms": 200,
+        "bounce": 0.0,
+        "stiffness": 987.0,
+        "damping": 62.83,
+        "mass": 1
+      },
+      "drag_settle": {
+        "duration_ms": 250,
+        "bounce": 0.15,
+        "stiffness": 631.7,
+        "damping": 42.73,
+        "mass": 1
+      }
+    },
+    "content": {
+      "hold_bars_in": {
+        "delay": 50,
+        "duration": 83,
+        "curve": "linear"
+      },
+      "hint_in": {
+        "delay": 60,
+        "duration": 83,
+        "curve": "linear"
+      },
+      "hint_out": {
+        "duration": 60
+      },
+      "buttons_in": {
+        "duration": 167,
+        "curve": "decelerate",
+        "scale_from": 0.6
+      },
+      "buttons_out": {
+        "duration": 83
+      },
+      "bars_collapse_to_dots": {
+        "duration": 120,
+        "curve": "decelerate"
+      },
+      "dots_out_for_rocket": {
+        "duration": 120,
+        "curve": "linear"
+      },
+      "crossfade": {
+        "out": 83,
+        "in": 83,
+        "curve": "linear"
+      },
+      "to_rest": "content fades out in the first 83 ms",
+      "width_gate": "incoming content alpha *= clamp((w - 0.8 * w_target) / (0.2 * w_target), 0, 1); content is always clipped to the current capsule"
+    },
+    "ignored_tap": "hold released under 300 ms goes straight back to rest (200 ms), no notice",
+    "pill_always_false": "resting bar absent; the recording state fades in from 60% scale (167 ms decelerate)",
+    "fps": "60 only while something moves (recording, transcribing, transitions); zero frames when settled",
+    "reduced_motion": "SPI_GETCLIENTAREAANIMATION off: size changes instant, fades stay 83 ms, no shake, bob, speed lines or travelling highlight",
+    "high_contrast": "fill black alpha 1.0, 2 px white contour, no shadow, accents -> white"
+  },
+  "differences_from_design_language": [
+    "Rocket body: the front corners are square (the design language gives r 2 on all four). With r 2 the dome nose (centre x +5) leaves a visible notch where it meets the body; square front corners hide under the nose. Rear corners keep r 2.",
+    "Rocket flame: colours as the language gives (#F08A2E outer, #E3B341 inner). The teardrop control points are this file's (the language only says teardrop, widest 5 px at the nozzle).",
+    "Salute sweep: the language says 'a brighter 40-degree arc of the edge'. Here the 40 degrees are measured along the capsule outline (path length / 360) rather than as a polar angle, so the highlight moves at a steady speed along the long flat sides instead of racing across them. Colour accent_bright #FFE7A8 is this file's.",
+    "Hover chip: no border (the language gives none).",
+    "Speed lines fade along their length (bright leading end, clear tail) instead of flat 1 px dashes: flat dashes read as stray underscores in a still frame. Fins stroked 1.6 px (corner radius 0.8) rather than 1 px, so the fin tips read soft next to the round nose.",
+    "Plain check mark path, cancel glyph coordinates, speed-line start positions and stop_hover hex are this file's numbers (the language describes them in words)."
+  ],
+  "previous_version_v1": "v1 (same evening) used 44x10 rest, 108x32 hold, 154x32 hands-free, #121214 fill, #F4B740 gold, 12 px notices, smoke puffs behind the rocket and a gold halo pulse for the salute; all superseded by this alignment.",
+  "_notes": {
+    "inject": "after editing this file, paste it into the JSON script tag with id spec in bar-prototype.html, escaping every </ as <\\/ (the page reads every number from there)",
+    "stills": "python design/render.py \"design/bar-prototype.html?still=1&scale=2&state=hold&theme=dictator\" design/bar-stills/hold-dictator.png 720 220"
+  },
+  "docks": {
+    "date": "2026-11-28",
+    "why": "28 Nov: no free drag. Three fixed spots: bottom centre (horizontal), left and right edge (vertical).",
+    "names": [
+      "bottom",
+      "left",
+      "right"
+    ],
+    "default": "bottom",
+    "config": "bar_dock (bottom | left | right) + bar_screen (a point on the monitor's work area; absent = main monitor). An old bar_pos maps once to the nearest dock and is removed.",
+    "anchor": {
+      "bottom": "capsule bottom-centre, window.bottom_gap above the work area's bottom, centred on its width",
+      "left": "capsule left edge side_gap in from the work area's left, centred on its height",
+      "right": "capsule right edge side_gap in from the work area's right, centred on its height"
+    },
+    "side_gap": 10,
+    "side_window": {
+      "w": 456,
+      "h": 220,
+      "why": "margin 24 + strip up to 36 x 1.04 + card_gap + max card 360 + margin 24; height margin + longest strip 164 x 1.04 + margin"
+    },
+    "card_gap": 8,
+    "strip": {
+      "rule": "on a side the capsule is a vertical strip (drawn in its long-axis frame and turned 90 degrees counter-clockwise: the right end is the top). Anything with words opens as a horizontal card beside it, toward the middle of the screen, vertically centred on the strip.",
+      "sizes_along_x_across": {
+        "rest": [
+          44,
+          8
+        ],
+        "hover": [
+          60,
+          28
+        ],
+        "hold": [
+          104,
+          32
+        ],
+        "handsfree": [
+          164,
+          36
+        ],
+        "busy": [
+          104,
+          32
+        ],
+        "glyph": [
+          44,
+          32
+        ],
+        "meeting": [
+          72,
+          32
+        ]
+      },
+      "glyph_kinds": [
+        "ok",
+        "salute",
+        "notice",
+        "cancel",
+        "error",
+        "prompt"
+      ],
+      "hover": "notes button at the top, a three-line grip at the bottom; card: Hold [key] to dictate",
+      "handsfree": "stop at the top, cancel at the bottom",
+      "busy": "the rocket points up and flies off the top; after 6 s a Still transcribing card",
+      "meeting": "red dot at the bottom, stop at the top; card Notes 12:34 (a click opens Meetings)",
+      "prompt": "strip shows the record dot; the card is the full call card with Take notes and the cross"
+    },
+    "card": {
+      "fill_alpha": 0.94,
+      "enter": "grows out of the strip with to_notice, content fades in after 40 ms",
+      "exit": "shrinks toward a circle and fades in 120 ms",
+      "error_shake": "the card shakes, the strip does not"
+    },
+    "turn": {
+      "spring": "drag_settle",
+      "rule": "one orientation spring 0..1: on screen w = along + (across - along) * r, h = across + (along - across) * r, so a 44 x 8 bar passes through a 26 px dot into 8 x 44. Content is only drawn within 20% of either end of the turn."
+    },
+    "drag": {
+      "start_px": 4,
+      "slots": "three landing slots fade in (120 ms): a soft capsule at each dock with a ghost of the resting bar inside, centred on where the resting bar sits. The one nearest the pointer lights up.",
+      "slot": {
+        "along": 112,
+        "across": 28,
+        "lit_scale": 1.08,
+        "fill_alpha": [
+          0.28,
+          0.55
+        ],
+        "edge_alpha": [
+          0.3,
+          0.9
+        ],
+        "edge_width": [
+          1.0,
+          1.5
+        ],
+        "ghost_alpha": [
+          0.3,
+          0.85
+        ],
+        "pad": 10
+      },
+      "choose": "release goes to the slot whose centre is nearest the pointer, on the monitor under the pointer",
+      "pull_radius": 160,
+      "pull_max": 0.5,
+      "pull": "within pull_radius of the lit slot the bar leans toward it: offset = pull_max * (1 - d / pull_radius)^1.5 of the way to the slot",
+      "settle": "drag_settle spring on the window position, together with the turn",
+      "escape": "Esc during a drag flies back to where it was, nothing saved"
+    }
+  }
+}

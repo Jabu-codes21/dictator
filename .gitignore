@@ -1,0 +1,37 @@
+# Large raw Gemini art (icons.py only needs logo-a-crisp.png; the built icons are committed)
+design/gemini/*
+!design/gemini/logo-a-crisp.png
+
+# A local Worker setup (wrangler.toml with an account ID, deploy scripts, wrangler state) stays local.
+# cloud/worker.js ships: `dictator.py setup-cloudflare` deploys it to a person's OWN Cloudflare account.
+cloud/*
+!cloud/worker.js
+
+# Secrets (the Worker key lives in %APPDATA%\dictator\cloud.env, never here)
+cloud.env
+.env
+.env.*
+*.env
+
+# The owner's local notes (never published)
+HANDOFF.md
+REVIEW-FABLE-*.md
+
+# Test runs, recordings, caches, logs
+tests/_run/
+*.wav
+!tests/audio/*.wav
+**/__pycache__/
+*.pyc
+*.log
+*.bak
+vendor/bin/
+
+# Owner-internal notes and benches: kept local
+DISTRIBUTION.md
+FINDINGS.md
+TESTING.md
+tests/ACCURACY-*.md
+tests/accuracy_reference.json
+tests/bench_*.py
+design/contact_sheet.py

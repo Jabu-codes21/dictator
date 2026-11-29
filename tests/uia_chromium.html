@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Dictator UIA check</title>
+<!-- tests\check_uia_chromium.py opens this in an Edge app window: a textarea, then a rich-text box (contenteditable,
+     like Gmail / WhatsApp Web / chat apps). Each gets the pasted text, then fixes it itself, as a person would. -->
+<textarea id="ta" style="width:600px;height:80px"></textarea>
+<div id="ce" contenteditable="true" style="width:600px;min-height:80px;border:1px solid #888;margin-top:10px"></div>
+<script>
+const P = "I watched the her mozi video and joined fiver today.";
+const A = "I watched the Hormozi video and joined Fiverr today.";
+const ta = document.getElementById("ta"), ce = document.getElementById("ce");
+ta.value = P; ta.focus();
+setTimeout(() => { ta.value = A; }, 3000);                       // the person fixes two names
+setTimeout(() => { ce.textContent = P; ce.focus(); }, 6000);      // next box: rich text
+setTimeout(() => { ce.textContent = A; }, 9000);
+</script>

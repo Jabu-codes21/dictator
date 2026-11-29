@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dictator</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#EEF2EF" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0B0F0D" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
+<link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png">
+<link rel="preload" href="/fonts/LeagueGothic.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body data-theme="dictator">
+<div class="shell">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">
+      <img src="/icon-64.png" width="28" height="28" alt="">
+      <span class="wordmark">Dictator</span>
+    </div>
+    <button type="button" class="nav-item" data-page="home">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="o" d="M3.5 8.6 10 3.4l6.5 5.2V16a.9.9 0 0 1-.9.9h-3.4v-4.6H7.8v4.6H4.4a.9.9 0 0 1-.9-.9Z"/></svg>
+      <span>Home</span></button>
+    <button type="button" class="nav-item" data-page="notes">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="o" d="M5 3.5h7.2L15.5 6.8V16a.9.9 0 0 1-.9.9H5a.9.9 0 0 1-.9-.9V4.4A.9.9 0 0 1 5 3.5Z"/><path class="l" d="M7 9.5h6M7 12.5h4.5"/></svg>
+      <span>Notes</span></button>
+    <button type="button" class="nav-item" data-page="meetings">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="o" d="M4.9 3.8h10.2a1.4 1.4 0 0 1 1.4 1.4V12a1.4 1.4 0 0 1-1.4 1.4H9.6l-3.2 2.9v-2.9H4.9A1.4 1.4 0 0 1 3.5 12V5.2a1.4 1.4 0 0 1 1.4-1.4Z"/><path class="l" d="M6.8 7.9v1.4M8.9 6.6v4M11.1 7.3v2.6M13.2 8v1.2"/></svg>
+      <span>Meetings</span></button>
+    <button type="button" class="nav-item" data-page="transcribe">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="o" d="M5 3.5h7.2L15.5 6.8V16a.9.9 0 0 1-.9.9H5a.9.9 0 0 1-.9-.9V4.4A.9.9 0 0 1 5 3.5Z"/><path class="l" d="M9.8 14.2V8.6M7.6 10.6l2.2-2.2 2.2 2.2"/></svg>
+      <span>Transcribe</span></button>
+    <div class="nav-spacer"></div>
+    <div class="nav-status" id="navStatus" hidden></div>
+    <button type="button" class="nav-item" data-page="settings">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path class="o" d="M8.6 2.9h2.8l.4 2.1 1.5.9 2-.8 1.4 2.4-1.6 1.4v1.8l1.6 1.4-1.4 2.4-2-.8-1.5.9-.4 2.1H8.6l-.4-2.1-1.5-.9-2 .8-1.4-2.4 1.6-1.4V9.1L3.3 7.7l1.4-2.4 2 .8 1.5-.9Z"/><circle class="l" cx="10" cy="10" r="2.2"/></svg>
+      <span>Settings</span></button>
+  </nav>
+  <main class="content" id="content" tabindex="-1"></main>
+</div>
+<div class="offline" id="offline" role="alert" hidden>
+  <div class="offline-card"><h2>Dictator is not running</h2><p>Start it from the Start menu or the desktop shortcut, then reopen this window.</p></div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
