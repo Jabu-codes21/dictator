@@ -43,6 +43,7 @@ SILENT_DB = -50.0                        # a piece whose speech level is under t
 ECHO_SHARE, ECHO_SLACK_S = 0.6, 6.0
 PART_CHARS = {"groq": 16000, "cloud": 60000}  # Groq free = 8,000 tokens a minute; Llama 3.3 on Workers AI = 24k context
 CLOUD_PAUSE_S = 300.0                    # after an online piece fails, pieces are heard on this PC this long
+STOP_WAIT_S = 600.0                      # Stop waits at most this long for the pieces still being heard
 
 
 def ist_now() -> dt.datetime:
@@ -316,6 +317,10 @@ class Meeting:
                 if item is None:
                     return
                 self._hear(*item)
+            except Exception as e:  # a piece that breaks the code (not the network) is logged and skipped
+                D.log(f"meeting piece crashed ({item[0]} @{item[1]:.0f}s): {e!r}")
+                with self.lock:
+                    self.errors.append(f"piece {item[0]} @{item[1]:.0f}s: {e}")
             finally:
                 self.q.task_done()
 
@@ -420,13 +425,24 @@ class Meeting:
         for who, tr in self.tracks.items():
             for start, audio in tr.take(final=True):
                 self.q.put((who, start, audio))
-        self.q.join()
+        if not _join(self.q, STOP_WAIT_S):
+            D.log(f"meeting stop: pieces still unfinished after {STOP_WAIT_S:.0f} s; saving what is heard")
         self.q.put(None)
-        retry_failed(self)
+        try:
+            retry_failed(self)
+        except Exception as e:
+            D.log(f"meeting retry at stop failed: {e!r}")
         rec = self._record("done")
         rec["secs"] = round(secs)
+        rec["title"] = default_title(rec)
+        save(rec)  # the transcript is safe on disk before any summary call
         if summarise:
-            rec["notes"] = summarise_record(rec, self.engine, self.cfg)
+            try:
+                rec["notes"] = summarise_record(rec, self.engine, self.cfg)
+            except Exception as e:
+                D.log(f"meeting summary failed: {e!r}")
+                rec["notes"] = {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec),
+                                "how": "rules", "error": piece_error(e)}
         rec["title"] = (rec.get("notes") or {}).get("title") or default_title(rec)
         save(rec)
         add_history_row(rec)
@@ -435,6 +451,18 @@ class Meeting:
         D.log(f"meeting {self.id} saved: {len(rec['lines'])} lines, {self.calls} calls, {self.local_pieces} heard on "
               f"this PC, {self.skipped} silent pieces skipped, {len(rec['failed'])} failed, {round(secs / 60)} min")
         return rec
+
+
+def _join(q: queue.Queue, timeout: float) -> bool:
+    """queue.join() with a time limit: True when every piece is done."""
+    with q.all_tasks_done:
+        end = time.time() + timeout
+        while q.unfinished_tasks:
+            left = end - time.time()
+            if left <= 0:
+                return False
+            q.all_tasks_done.wait(left)
+    return True
 
 
 def piece_error(e: Exception) -> str:
@@ -629,7 +657,10 @@ def summarise_record(rec: dict, engine, cfg: dict) -> dict:
     got, calls, err = [], 0, ""
     for i, p in enumerate(parts):
         head = f"Part {i + 1} of {len(parts)} of the call.\n" if len(parts) > 1 else ""
-        r = engine.chat(system, f"{head}<transcript>\n{p}\n</transcript>")
+        try:
+            r = engine.chat(system, f"{head}<transcript>\n{p}\n</transcript>")
+        except Exception as e:
+            r = {"text": None, "error": piece_error(e)}
         calls += 1
         n = parse_notes(r.get("text"))
         if n:
@@ -637,7 +668,10 @@ def summarise_record(rec: dict, engine, cfg: dict) -> dict:
         else:
             err = r.get("error") or "the summary came back unreadable"
     if len(got) > 1:
-        r = engine.chat(MERGE_SYSTEM, json.dumps(got, ensure_ascii=False))
+        try:
+            r = engine.chat(MERGE_SYSTEM, json.dumps(got, ensure_ascii=False))
+        except Exception as e:
+            r = {"text": None, "error": piece_error(e)}
         calls += 1
         merged = parse_notes(r.get("text"))
         if merged:

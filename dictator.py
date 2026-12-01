@@ -97,7 +97,7 @@ threading.excepthook = lambda a: _write_crash(f"thread {getattr(a.thread, 'name'
 
 # ---------------------------------------------------------------- paths, config, logging
 
-VERSION = "1.4.4"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
+VERSION = "1.4.5"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
 APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
 REC_DIR = os.path.join(APP_DIR, "recordings")
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
@@ -1148,6 +1148,9 @@ def encode_opus(audio: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
+_local_load_lock = threading.Lock()
+
+
 class CloudEngine:
     """Speech-to-text + clean-up on the person's own Cloudflare Worker (cloud/worker.js). The PC only encodes
     ~2 KB/s of Opus and pastes the answer. One keep-alive HTTPS connection is
@@ -1295,8 +1298,9 @@ class CloudEngine:
         return {"text": r.get("text"), "llm_ms": r.get("llm_ms"), "error": r.get("llm_error"), "model": model}
 
     def local_dictate(self, audio):
-        if self.local is None:
-            self.local = Engine({**self.cfg, "engine": "parakeet"})
+        with _local_load_lock:  # dictation and meeting notes can both fall back at once: load the model one time
+            if self.local is None:
+                self.local = Engine({**self.cfg, "engine": "parakeet"})
         segs, _ = self.local.transcribe(audio)
         return " ".join(x.text for x in segs).strip()
 
@@ -2355,7 +2359,8 @@ class App:
         if not self.cfg.get("meeting_consent_seen"):
             self.cfg["meeting_consent_seen"] = True
             save_config_key("meeting_consent_seen", True)
-            threading.Thread(target=self.open_window, args=("meetings",), daemon=True).start()
+        if self.cfg.get("meeting_open_window", True):  # the live notes show at once: the person sees it is hearing
+            threading.Thread(target=self.open_window, args=(f"meeting/{m.id}",), daemon=True).start()
         return ""
 
     def meeting_stop(self, reason: str = "") -> dict | None:
@@ -3523,8 +3528,40 @@ def cmd_run(args):
         ctypes.windll.shcore.SetProcessDpiAwareness(1)
     except Exception:
         pass
-    App(load_config(), test_audio=test_audio, accept_injected="--accept-injected" in args).run()
+    cfg = load_config()
+    if test_audio is None:
+        threading.Thread(target=ensure_start_menu_shortcut, args=(cfg,), daemon=True).start()
+    App(cfg, test_audio=test_audio, accept_injected="--accept-injected" in args).run()
     return 0
+
+
+def ensure_start_menu_shortcut(cfg: dict) -> None:
+    """A copy started with `dictator.cmd` (never install.cmd) had no Start-menu entry, so it could not be opened from
+    Start (1 Dec 2026). Make one, once: if the person deletes it later, it stays deleted."""
+    if cfg.get("start_menu_shortcut_made"):
+        return
+    here = os.path.dirname(os.path.abspath(__file__))
+    progs = os.path.join(os.environ.get("APPDATA", ""), "Microsoft", "Windows", "Start Menu", "Programs")
+    lnk = os.path.join(progs, "Dictator.lnk")
+    try:
+        if not os.path.exists(lnk):
+            pyw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+            ps = ("$s = New-Object -ComObject WScript.Shell; $l = $s.CreateShortcut($env:D_LNK);"
+                  "$l.TargetPath = $env:D_PYW; $l.Arguments = '\"' + $env:D_PY + '\" run';"
+                  "$l.WorkingDirectory = $env:D_HERE; $l.IconLocation = $env:D_ICO + ',0';"
+                  "$l.Description = 'Dictator: hold-to-talk dictation'; $l.Save()")
+            env = {**os.environ, "D_LNK": lnk, "D_PYW": pyw if os.path.exists(pyw) else sys.executable,
+                   "D_PY": os.path.join(here, "dictator.py"), "D_HERE": here,
+                   "D_ICO": os.path.join(here, "design", "dictator.ico")}
+            subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", ps], env=env,
+                           capture_output=True, timeout=30, creationflags=0x08000000)  # CREATE_NO_WINDOW
+            if not os.path.exists(lnk):
+                log("could not add Dictator to the Start menu")
+                return
+            log("added Dictator to the Start menu")
+        save_config_key("start_menu_shortcut_made", True)
+    except Exception as e:
+        log(f"Start menu shortcut: {e}")
 
 
 def cmd_open(args):

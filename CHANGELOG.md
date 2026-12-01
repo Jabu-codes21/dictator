@@ -13,6 +13,28 @@
 4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
    If `requirements.txt` changed, they run `install.cmd` once.
 
+## 1.4.5 (1 Dec 2026)
+- Dictator is in the Start menu. A copy started with `dictator.cmd` (never `install.cmd`) had no Start-menu entry, so
+  it could not be opened from Start. On its first run it now adds "Dictator" to the Start menu once (if you delete it,
+  it stays deleted). Opening it while Dictator runs opens the window.
+- Starting meeting notes (bar, tray, window) opens that meeting's live page at once, so you see it is hearing the call.
+  `"meeting_open_window": false` in config.json turns this off.
+- Stop always saves the meeting. The transcript is saved before the summary is asked for; a summary that fails (no
+  internet, free limit) leaves the notes with rule-picked actions and the reason, and "Write the summary again" works
+  later. Before, a summary call that could not reach the server left the meeting stuck in "Writing the notes".
+- One piece that breaks the code no longer stops the whole meeting: it is logged and skipped, and Stop waits at most
+  10 minutes for pieces still being heard.
+- If dictation and meeting notes both fall back to Parakeet at the same moment, the model now loads once.
+- New opt-in `tests\stress_meeting.py`: a made-up two-voice call is played through the speakers and heard by the real
+  loopback. Results on 1 Dec 2026 (20:45-21:20 IST): 8 min call on own Cloudflare: 94 % of the words, notes with 5
+  actions and 2 decisions, 7 s from Stop to notes; Cloudflare failing from 0:50 to 2:20: 90 %, Parakeet took over
+  and the cloud came back; no internet at all: 91 % (Parakeet), saved with rule-picked actions; 6 min on Parakeet
+  only: 94 %, Parakeet at 0.2-0.3x real time (it keeps up); silence auto-stop about 30 s after the talk, and no
+  auto-stop while failing pieces still have speech; 10 quick start/stop cycles: no errors, no threads left.
+- Known, not fixed yet: the echo filter misses garbled echoes of the other side on laptop speakers (the mic hears the
+  speakers and the words come back different); only the Windows default speakers are heard; an unplugged or switched
+  mic does not reopen.
+
 ## 1.4.4 (1 Dec 2026)
 - Meeting notes no longer come back empty when your own Cloudflare is out of free neurons (or the internet drops).
   On 1 Dec a 10:14 IST call was recorded but every piece was refused ("4006: daily free allocation of 10,000

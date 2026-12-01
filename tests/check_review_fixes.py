@@ -433,7 +433,7 @@ started = []
 
 class StubMeeting:
     def __init__(self, cfg, engine, app_name="", on_auto_stop=None, on_note=None):
-        self.app_name, self.state = app_name, "off"
+        self.app_name, self.state, self.id = app_name, "off", "20261201-1014-abcd"
 
     def start(self):
         self.state = "on"
@@ -446,7 +446,11 @@ me = D.App.__new__(D.App)
 me.cfg, me.engine, me.meeting, me.meeting_busy = {**D.DEFAULTS, "meeting_consent_seen": True}, None, None, False
 me.meeting_lock, me.meeting_prompt, me.meeting_call, me.meeting_call_exe = threading.Lock(), None, "Meet", "chrome.exe"
 me._note = lambda *a, **k: None
+opened = []
+me.open_window = opened.append
 D.App.meeting_start(me)
+time.sleep(0.2)
+check("notes started: the live meeting page opens at once", opened == ["meeting/20261201-1014-abcd"], str(opened))
 check("11: notes started by hand during a call do not stop with the call", started[-1].started_for_call is False)
 me.meeting = None
 D.App.meeting_start(me, "Meet")

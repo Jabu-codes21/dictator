@@ -39,6 +39,13 @@ EDGE = [os.path.expandvars(p) for p in (r"%ProgramFiles(x86)%\Microsoft\Edge\App
                                         r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
                                         r"%LocalAppData%\Microsoft\Edge\Application\msedge.exe")]
 PAGES = ("home", "notes", "meetings", "transcribe", "settings", "setup")
+
+
+def valid_page(page) -> str | None:
+    """A page the window can open: one of PAGES, or one meeting's page "meeting/<id>" (the live notes)."""
+    if page in PAGES or isinstance(page, str) and re.fullmatch(r"meeting/[0-9]{8}-[0-9]{4}-[0-9a-f]{4}", page):
+        return page
+    return None
 TITLE = "Dictator"
 TYPING_WPM = 40
 
@@ -1460,7 +1467,7 @@ class Server:
 
     def open(self, page: str | None = None) -> None:
         """page None: just focus the window (it opens at Home if there is none). A page name switches the window to it."""
-        page = page if page in PAGES else None
+        page = valid_page(page)
         with self._open_lock:
             try:
                 h = find_window()

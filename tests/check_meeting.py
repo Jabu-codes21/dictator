@@ -255,6 +255,48 @@ check("Try again while the limit is still used up: heard on this PC", len(r["lin
       and r.get("local_pieces") == 1 and qe2.online == 1)
 D.parakeet_on_disk = real_on_disk
 
+# Stop always saves (Fable review 1 Dec, P0): a summary call that raises, and a piece that crashes the code
+class ChatDown(FakeEngine):
+    kind = ""
+
+    def chat(self, *a, **k):
+        raise RuntimeError("cloud unreachable: [Errno 11001] getaddrinfo failed")
+
+
+real_kind = M.engine_kind
+M.engine_kind = lambda e: "cloud" if isinstance(e, ChatDown) else real_kind(e)
+words40 = " ".join(["we agreed to send the brochure on friday"] * 5)
+ce = ChatDown()
+ce.hear = lambda audio: (words40, {})
+ce._terms = lambda: ""
+m = M.Meeting(cfg, ce, sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(quiet(11))})
+m.start()
+t0 = time.time()
+recx = m.stop()
+M.engine_kind = real_kind
+check("no internet at Stop: the meeting is saved anyway, summary error shown, rule actions",
+      M.load(recx["id"])["status"] == "done" and recx["notes"]["how"] == "rules" and recx["notes"].get("error") == "No internet"
+      and len(recx["lines"]) == 1, json.dumps(recx["notes"])[:140])
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(tone(THEM_HZ, 12))})
+real_hear = m._hear
+boom = {"n": 0}
+
+
+def crashy(*a, **k):
+    boom["n"] += 1
+    if boom["n"] == 1:
+        raise ValueError("a bug in one piece")
+    return real_hear(*a, **k)
+
+
+m._hear = crashy
+m.start()
+done = threading.Event()
+res = {}
+threading.Thread(target=lambda: (res.update(r=m.stop(summarise=False)), done.set()), daemon=True).start()
+check("a piece that crashes the code: Stop still finishes and keeps the other side", done.wait(20)
+      and len(res["r"]["lines"]) == 1 and any("a bug in one piece" in e for e in m.errors), str(m.errors))
+
 # ---------------------------------------------------------------- 4. online engine: Groq (fake API)
 g = D.GroqEngine(cfg)
 SEEN.clear()
