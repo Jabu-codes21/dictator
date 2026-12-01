@@ -432,7 +432,7 @@ started = []
 
 
 class StubMeeting:
-    def __init__(self, cfg, engine, app_name="", on_auto_stop=None):
+    def __init__(self, cfg, engine, app_name="", on_auto_stop=None, on_note=None):
         self.app_name, self.state = app_name, "off"
 
     def start(self):

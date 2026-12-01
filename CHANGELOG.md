@@ -13,6 +13,24 @@
 4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
    If `requirements.txt` changed, they run `install.cmd` once.
 
+## 1.4.4 (1 Dec 2026)
+- Meeting notes no longer come back empty when your own Cloudflare is out of free neurons (or the internet drops).
+  On 1 Dec a 10:14 IST call was recorded but every piece was refused ("4006: daily free allocation of 10,000
+  neurons used up"), so the notes had 0 lines. Now a piece the online engine refuses is heard by Parakeet on this PC
+  (when it is already downloaded and "offline fallback" is on), the online engine is left alone for 5 minutes and
+  then tried again, and the bar says so once during the call ("Notes: Cloudflare free limit reached. Hearing the call
+  on this PC"). Without Parakeet the pieces are kept for Try again as before, and the bar says that instead.
+- A call no longer stops itself for "silence" while people are talking: a piece with speech in it now counts as
+  speech even when it could not be transcribed (that morning's call stopped at 15 minutes for this reason).
+- Try again on a saved meeting falls back to Parakeet too, so it works while the free limit is still used up.
+- The free-limit error reads "Cloudflare free limit reached" instead of "Couldn't transcribe"; the Meetings list
+  tags a call with how many pieces were heard on this PC.
+- Tests: `tests\check_meeting.py` has a free-limit section (fallback, one bar line, speech-counts-as-speech, Try
+  again). Real test: a 26 s spoken clip played through the speakers and caught by the real loopback gave the full
+  transcript and model notes, once on Cloudflare and once with Cloudflare forced to answer 4006 (Parakeet heard it).
+  check_meeting, check_review_fixes, check_features, check_groq and check_notes_vocab ALL PASS. Not done: e2e.py,
+  a real Google Meet call.
+
 ## 1.4.3 (29 Nov 2026)
 - Dictator is open source under the MIT licence (`LICENSE`); `NOTICES.md` lists the work by others it uses. The
   public repo starts with a fresh history, and the notes and research that were only for the owner stay off it.

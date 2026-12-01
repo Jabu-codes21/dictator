@@ -42,6 +42,7 @@ PAUSE_S = 0.7                            # a pause this long after PIECE_MIN_S e
 SILENT_DB = -50.0                        # a piece whose speech level is under this is skipped
 ECHO_SHARE, ECHO_SLACK_S = 0.6, 6.0
 PART_CHARS = {"groq": 16000, "cloud": 60000}  # Groq free = 8,000 tokens a minute; Llama 3.3 on Workers AI = 24k context
+CLOUD_PAUSE_S = 300.0                    # after an online piece fails, pieces are heard on this PC this long
 
 
 def ist_now() -> dt.datetime:
@@ -234,7 +235,8 @@ def engine_kind(engine) -> str:
 
 
 class Meeting:
-    def __init__(self, cfg: dict, engine, sources: dict | None = None, app_name: str = "", on_auto_stop=None):
+    def __init__(self, cfg: dict, engine, sources: dict | None = None, app_name: str = "", on_auto_stop=None,
+                 on_note=None):
         self.cfg = cfg
         self.engine = engine
         self.kind = engine_kind(engine)
@@ -253,6 +255,11 @@ class Meeting:
         self.audio_sent_s = 0.0
         self.errors: list[str] = []
         self.on_auto_stop = on_auto_stop
+        self.on_note = on_note           # one line on the bar when the online engine fails mid-call
+        self.local_ok = can_hear_locally(engine, cfg)
+        self.cloud_off_until = 0.0
+        self.local_pieces = 0
+        self._warned = False
         self.lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self.result: dict | None = None
@@ -320,12 +327,11 @@ class Meeting:
             self.skipped += 1
             return True
         try:
-            text = hear_piece(self.engine, self.cfg, audio)
-            with self.lock:
-                self.calls += 1
-                self.audio_sent_s += len(audio) / SR
+            text = self._transcribe(audio)
         except Exception as e:
+            self.last_speech = time.time()  # the piece had speech in it: a failed piece is not a silent call
             D.log(f"meeting piece failed ({who} @{start:.0f}s): {e}")
+            self._warn(f"Notes: {piece_error(e)}. Audio kept for Try again")
             if not retry_path:
                 d = os.path.join(MEET_DIR, self.id)
                 os.makedirs(d, exist_ok=True)
@@ -345,11 +351,44 @@ class Meeting:
             self.last_speech = time.time()
         return True
 
+    def _transcribe(self, audio: np.ndarray) -> str:
+        """The person's online engine; when it fails (free limit used up, no internet) and Parakeet is already on this
+        PC, the piece is heard here instead and the online engine is left alone for CLOUD_PAUSE_S."""
+        if not (self.local_ok and time.time() < self.cloud_off_until):
+            try:
+                text = hear_piece(self.engine, self.cfg, audio)
+                with self.lock:
+                    self.calls += 1
+                    self.audio_sent_s += len(audio) / SR
+                return text
+            except Exception as e:
+                if not self.local_ok or isinstance(e, D.GroqError) and e.status == 401:
+                    raise
+                D.log(f"meeting: {self.engine.desc} failed ({e}); hearing pieces on this PC for "
+                      f"{CLOUD_PAUSE_S / 60:.0f} min")
+                self.cloud_off_until = time.time() + CLOUD_PAUSE_S
+                self._warn(f"Notes: {piece_error(e)}. Hearing the call on this PC")
+        text = hear_piece(self.engine, self.cfg, audio, local=True)
+        with self.lock:
+            self.local_pieces += 1
+        return text
+
+    def _warn(self, text: str) -> None:
+        """Say it once per meeting on the bar, so a failing online engine is seen during the call, not after it."""
+        if self._warned or not self.on_note:
+            return
+        self._warned = True
+        try:
+            self.on_note(text)
+        except Exception as e:
+            D.log(f"meeting note failed: {e}")
+
     def live(self) -> dict:
         with self.lock:
             lines = sorted(self.lines, key=lambda x: x["t"])
         return {"id": self.id, "state": self.state, "secs": round(self.elapsed()), "app": self.app_name,
-                "lines": dedupe_echo(lines), "failed": len(self.failed), "engine": self.engine.desc}
+                "lines": dedupe_echo(lines), "failed": len(self.failed), "local_pieces": self.local_pieces,
+                "engine": self.engine.desc}
 
     def _record(self, status: str) -> dict:
         with self.lock:
@@ -358,6 +397,7 @@ class Meeting:
         return {"id": self.id, "status": status, "title": "", "them": "Them", "app": self.app_name,
                 "started": self.started_at, "secs": round(self.elapsed()), "engine": self.engine.desc,
                 "kind": self.kind, "lines": lines, "failed": failed, "calls": self.calls, "skipped": self.skipped,
+                "local_pieces": self.local_pieces,
                 "audio_sent_s": round(self.audio_sent_s, 1), "notes": None}
 
     def _save_partial(self) -> None:
@@ -392,8 +432,8 @@ class Meeting:
         add_history_row(rec)
         self.state = "done"
         self.result = rec
-        D.log(f"meeting {self.id} saved: {len(rec['lines'])} lines, {self.calls} calls, {self.skipped} silent pieces "
-              f"skipped, {len(rec['failed'])} failed, {round(secs / 60)} min")
+        D.log(f"meeting {self.id} saved: {len(rec['lines'])} lines, {self.calls} calls, {self.local_pieces} heard on "
+              f"this PC, {self.skipped} silent pieces skipped, {len(rec['failed'])} failed, {round(secs / 60)} min")
         return rec
 
 
@@ -402,9 +442,17 @@ def piece_error(e: Exception) -> str:
     return D.short_error(e).split(":")[0]
 
 
-def hear_piece(engine, cfg: dict, audio: np.ndarray) -> str:
-    """One piece -> polished text ("" for nothing or a Whisper ghost line like "Thank you." on near-silence)."""
-    text, _meta = engine.hear(audio)
+def can_hear_locally(engine, cfg: dict) -> bool:
+    """An online engine whose pieces can fall back to Parakeet on this PC: only if offline_fallback is on and the model
+    is already downloaded (a free limit or no internet must not start a 650 MB download mid-call)."""
+    return engine_kind(engine) in ("cloud", "groq") and bool(cfg.get("offline_fallback", True)) \
+        and hasattr(engine, "local_dictate") and D.parakeet_on_disk()
+
+
+def hear_piece(engine, cfg: dict, audio: np.ndarray, local: bool = False) -> str:
+    """One piece -> polished text ("" for nothing or a Whisper ghost line like "Thank you." on near-silence).
+    local=True: Parakeet on this PC (an online engine's fallback)."""
+    text = engine.local_dictate(audio) if local else engine.hear(audio)[0]
     text = D.polish(text, {**cfg, "end_with_period": True}) if text else ""
     if re.fullmatch(r"[\W_]*(thank you( very much)?|thanks for watching|you|bye)?[\W_]*", text, re.I):
         return ""
@@ -612,6 +660,7 @@ def redo(mid: str, cfg: dict, engine, retry: bool = True, summarise: bool = True
     if retry and rec.get("failed"):
         lines = list(rec.get("lines") or [])
         left = []
+        can_local, local = can_hear_locally(engine, cfg), False
         for f in rec["failed"]:
             p = f.get("path", "")
             if not (os.path.isfile(p) and os.path.commonpath([os.path.realpath(p), os.path.realpath(MEET_DIR)])
@@ -619,12 +668,24 @@ def redo(mid: str, cfg: dict, engine, retry: bool = True, summarise: bool = True
                 continue  # gone after 24 h: nothing to send
             audio = D._read_wav_16k(p)
             try:
+                if local:
+                    raise RuntimeError("online engine skipped")
                 text = hear_piece(engine, cfg, audio)
+                rec["calls"] = rec.get("calls", 0) + 1
+                rec["audio_sent_s"] = round(rec.get("audio_sent_s", 0) + len(audio) / SR, 1)
             except Exception as e:
-                left.append({**f, "error": piece_error(e)})
-                continue
-            rec["calls"] = rec.get("calls", 0) + 1
-            rec["audio_sent_s"] = round(rec.get("audio_sent_s", 0) + len(audio) / SR, 1)
+                if not can_local or isinstance(e, D.GroqError) and e.status == 401:
+                    left.append({**f, "error": piece_error(e)})
+                    continue
+                if not local:
+                    D.log(f"meeting retry: {e}; hearing the kept pieces on this PC")
+                local = True  # one failure is enough: the rest go to Parakeet without another online wait
+                try:
+                    text = hear_piece(engine, cfg, audio, local=True)
+                except Exception as e2:
+                    left.append({**f, "error": piece_error(e2)})
+                    continue
+                rec["local_pieces"] = rec.get("local_pieces", 0) + 1
             if text:
                 lines.append({"t": f["t"], "end": round(f["t"] + f.get("secs", 0), 2), "who": f["who"], "text": text})
             try:

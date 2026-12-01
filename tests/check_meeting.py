@@ -202,6 +202,59 @@ r = M.redo(rec3["id"], cfg, FakeEngine(), retry=True, summarise=False)
 check("Try again: the line is heard, the kept audio is deleted", len(r["lines"]) == 1 and not r["failed"]
       and not os.path.exists(kept))
 
+# ---------------------------------------------------------------- 3b. Cloudflare free limit used up (1 Dec 2026)
+QUOTA = ("HTTP 502: b'{\"error\":\"stt whisper: 4006: you have used up your daily free allocation of 10,000 neurons, "
+         "please upgrade to Cloudflare\\'s Workers Paid plan if you would like to continue usage.\"}'")
+
+
+class QuotaCloud(D.CloudEngine):
+    """Own Cloudflare whose free neurons are gone: every online piece fails; Parakeet on this PC still hears."""
+    def __init__(self, c):
+        super().__init__({**c, "engine": "cloud"})
+        self.env = {"DICTATOR_URL": "https://example.invalid", "DICTATOR_TOKEN": "x"}
+        self.online = self.localn = 0
+
+    def hear(self, audio):
+        self.online += 1
+        raise RuntimeError(QUOTA)
+
+    def local_dictate(self, audio):
+        self.localn += 1
+        return FakeEngine().hear(audio)[0]
+
+
+real_on_disk = D.parakeet_on_disk
+D.parakeet_on_disk = lambda: True
+notes_seen = []
+qe = QuotaCloud(cfg)
+m = M.Meeting(cfg, qe, sources={"you": M.WavSource(tone(YOU_HZ, 11)),
+                                "them": M.WavSource(tone(THEM_HZ, 12))},
+              on_note=notes_seen.append)
+m.start()
+rec3b = m.stop(summarise=False)
+check("free limit used up: pieces heard on this PC, none lost", {x["who"] for x in rec3b["lines"]} == {"you", "them"}
+      and not rec3b["failed"] and rec3b["local_pieces"] == qe.localn >= 2,
+      f"local {rec3b['local_pieces']}, " + str([(x["who"], x["t"], x["text"][:25]) for x in rec3b["lines"]]))
+check("free limit used up: the cloud is tried once, then left alone", qe.online == 1, f"{qe.online} online tries")
+check("free limit used up: one bar line during the call", len(notes_seen) == 1
+      and "Cloudflare free limit" in notes_seen[0] and "this PC" in notes_seen[0], str(notes_seen))
+check("free limit: plain words", D.short_error(RuntimeError(QUOTA)).startswith("Cloudflare free limit reached"))
+
+D.parakeet_on_disk = lambda: False  # no local model: pieces kept, but talk still counts as talk
+m = M.Meeting(cfg, QuotaCloud(cfg), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))})
+m.last_speech = 0.0
+m._hear("them", 0.0, tone(THEM_HZ, 12))
+check("failed piece with speech still counts as speech (no auto-stop for 'silence' mid-call)",
+      m.last_speech > 0 and len(m.failed) == 1 and m.failed[0]["error"] == "Cloudflare free limit reached",
+      str(m.failed[:1])[:120])
+D.parakeet_on_disk = lambda: True
+M.save(m._record("done"))  # never started (no threads): saved as a finished meeting with one kept piece
+qe2 = QuotaCloud(cfg)
+r = M.redo(m.id, cfg, qe2, retry=True, summarise=False)
+check("Try again while the limit is still used up: heard on this PC", len(r["lines"]) == 1 and not r["failed"]
+      and r.get("local_pieces") == 1 and qe2.online == 1)
+D.parakeet_on_disk = real_on_disk
+
 # ---------------------------------------------------------------- 4. online engine: Groq (fake API)
 g = D.GroqEngine(cfg)
 SEEN.clear()

@@ -97,7 +97,7 @@ threading.excepthook = lambda a: _write_crash(f"thread {getattr(a.thread, 'name'
 
 # ---------------------------------------------------------------- paths, config, logging
 
-VERSION = "1.4.3"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
+VERSION = "1.4.4"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
 APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
 REC_DIR = os.path.join(APP_DIR, "recordings")
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
@@ -1616,6 +1616,8 @@ def short_error(e: Exception) -> str:
         return "Groq key is wrong: open Setup"
     if "free limit" in m:
         return "Groq free limit reached: try again later"
+    if "free allocation" in m or "4006" in m:  # Workers AI: 10,000 neurons a day, back at 05:30 IST (00:00 UTC)
+        return "Cloudflare free limit reached: Try again after 05:30 IST"
     if "cloudflare server" in m:
         return "Cloudflare not set up: open Setup"
     if "open setup" in m:
@@ -2336,7 +2338,8 @@ class App:
 
             def auto(reason):
                 threading.Thread(target=self.meeting_stop, args=(reason,), daemon=True).start()
-            m = M.Meeting(self.cfg, self.engine, app_name=name, on_auto_stop=auto)
+            m = M.Meeting(self.cfg, self.engine, app_name=name, on_auto_stop=auto,
+                          on_note=lambda t: self._note(t, 6, kind="error"))
             # only notes the bar's "take notes?" started stop with the call; notes started by hand stop by hand
             m.started_for_call = bool(app_name and app_name == self.meeting_call)
             m.call_exe = getattr(self, "meeting_call_exe", "") if m.started_for_call else ""

@@ -283,7 +283,8 @@ function meetingRow(n) {
   const m = n.meeting;
   const bits = [`<span>${esc(n.time)}</span>`, n.app && n.app !== "Meeting" ? `<span>${esc(n.app)}</span>` : "",
     `<span>${mins(n.secs)}</span>`, m.actions ? `<span>${m.actions} action item${m.actions === 1 ? "" : "s"}</span>` : "",
-    m.failed ? `<span class="tag warn">${m.failed} piece${m.failed === 1 ? "" : "s"} not heard</span>` : ""].join("");
+    m.failed ? `<span class="tag warn">${m.failed} piece${m.failed === 1 ? "" : "s"} not heard</span>` : "",
+    m.local ? `<span class="tag">${m.local} heard on this PC</span>` : ""].join("");
   return `<li class="note meeting-row"><div class="note-meta">${bits}</div>
     <button type="button" class="meeting-title" data-open-meeting="${esc(m.mid)}">${esc(m.title)}</button>
     ${m.first ? `<div class="note-text">${esc(m.first)}</div>` : ""}

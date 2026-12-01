@@ -329,7 +329,7 @@ def meeting_row(e: dict) -> dict | None:
     first = (n.get("summary") or [""])[0] or (rec["lines"][0]["text"] if rec.get("lines") else "")
     return {"mid": rec["id"], "title": rec.get("title") or M.default_title(rec), "first": first,
             "actions": len(n.get("actions") or []), "lines": len(rec.get("lines") or []),
-            "failed": len(rec.get("failed") or []),
+            "failed": len(rec.get("failed") or []), "local": rec.get("local_pieces", 0),
             "search": " ".join([rec.get("title", ""), rec.get("them", "")] + list(n.get("summary") or [])
                                + [x["text"] for x in rec.get("lines") or []]).lower()}
 
