@@ -55,6 +55,9 @@ better summaries, and nothing stops behind your back.
   speech went on; 10 quick start/stop cycles: clean.
 - Not checked: a real Google Meet call, a real mic pulled out mid-call (only with a stand-in mic), and the bar card
   docked on a side edge. Still open: the echo filter misses garbled echoes of the speakers on laptop speakers.
+- Release gate: the bar change is only the "Notes stop" card and its Keep going chip; the dictation keyboard, paste
+  and mic code did not change. Not done for this release: `tests\e2e.py`, a dictation per engine from the Start-menu
+  shortcut, a hand drag per dock.
 
 ## 1.4.5 (1 Dec 2026)
 - Dictator is in the Start menu. A copy started with `dictator.cmd` (never `install.cmd`) had no Start-menu entry, so
