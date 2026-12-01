@@ -64,6 +64,24 @@ make(200, "cloud", "Cloudflare nova3", "Zoom", {
                 {"who": "You", "what": "Send the invite to the families", "when": ""},
                 {"who": "You", "what": "Update the payment links", "when": "tonight"},
                 {"who": "Ravi", "what": "Send the final brochure and the photos", "when": "Thursday evening"}]}, them="Ravi")
+rich = make(150, "cloud", "Cloudflare whisper", "Meet", {
+    "title": "Parent call: summer camp", "how": "model", "calls": 1, "template": "sales",
+    "tldr": "A parent of a Class 7 child asked about the summer camp; the fee and Friday launch were confirmed and she "
+            "will decide after the parent session.",
+    "summary": ["A parent of a Class 7 child asked about the summer camp."],
+    "topics": [{"name": "Her situation", "points": ["Her daughter is in Class 7 and loves robotics.",
+                                                   "She worries about the long day away from home."]},
+               {"name": "What was offered", "points": ["The camp page launches on Friday.",
+                                                      "The fee stays at Rs 45,000 a week, same as last year."]},
+               {"name": "Objections", "points": ["Price felt high: answered with the scholarship form."]}],
+    "decisions": ["She joins the parent session first"],
+    "actions": [{"who": "You", "what": "Send the scholarship form", "when": "tonight", "done": True},
+                {"who": "You", "what": "Book the hall for the parent session", "when": ""},
+                {"who": "Ravi", "what": "Send the final brochure and the photos", "when": "Thursday evening"}],
+    "open_questions": ["Is there a pick-up from Whitefield?"]}, them="Mrs Rao")
+rich["my_notes"] = "Ask about pick-up from Whitefield\nScholarship form tonight"
+rich["template"] = "sales"
+M.save(rich)
 rec_local = make(120, "local", "Parakeet v3 int8 on CPU (4 threads)", "Teams", None)
 rec_local["notes"] = M.summarise_record(rec_local, D.Engine({**cfg, "engine": "parakeet"}), cfg)
 M.save(rec_local)
@@ -95,6 +113,9 @@ class LiveEngine:
 
 
 class Silent:
+    def __init__(self, phase=0):
+        self.phase = phase
+
     def start(self, on_block):
         self.t = threading.Thread(target=self.run, args=(on_block,), daemon=True)
         self.stop_ = False
@@ -102,7 +123,7 @@ class Silent:
 
     def run(self, on_block):
         t = np.arange(SR // 50) / SR
-        i = 0
+        i = self.phase
         while not self.stop_:
             # 11 s of "talk", then a pause: a line every ~12 s
             loud = (i % 600) < 550
@@ -131,12 +152,21 @@ class FakeApp:
     def meeting_on(self):
         return bool(self.meeting and self.meeting.state == "on")
 
-    def meeting_start(self, app_name=""):
+    def meeting_start(self, app_name="", resume_id=""):
         if self.meeting_on():
             return "notes are already on"
-        self.meeting = M.Meeting(self.cfg, self.engine, sources={"you": Silent(), "them": Silent()}, app_name="Zoom")
+        self.meeting = M.Meeting(self.cfg, self.engine, sources={"you": Silent(), "them": Silent(300)}, app_name="Zoom",
+                                 resume=M.load(resume_id) if resume_id else None)
         self.meeting.start()
+        if "--stopping" in sys.argv:
+            self.meeting.stop_soon("silence")
         return ""
+
+    def meeting_keep_going(self):
+        if self.meeting and self.meeting.stop_at:
+            self.meeting.keep_going()
+            return True
+        return False
 
     def meeting_stop(self, reason=""):
         self.meeting_busy = True

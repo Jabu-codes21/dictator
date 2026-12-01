@@ -245,6 +245,8 @@ class Inputs:
     always: bool = True            # pill_always: the resting bar stays on screen
     meeting: float = -1.0          # meeting notes on: seconds since they started (-1 = off)
     prompt: str = ""               # a call app is using the mic: its name, while the bar asks "take notes?"
+    prompt_q: str = ""             # another question on the same card ("Notes stop in 25 s: call ended?")
+    prompt_chip: str = ""          # its button ("Keep going"); "" = "Take notes"
 
 
 def _even_up(x: float) -> float:
@@ -502,10 +504,11 @@ class Bar:
             return {"w": _even_up(14 + 8 + 8 + tw + 10 + 24 + 6), "h": 32, "label": label,
                     "blink": int(i.meeting) % 2 == 0}
         if kind == "prompt":
-            q = f"Call in {i.prompt}: take notes?"
+            q = i.prompt_q or f"Call in {i.prompt}: take notes?"
+            chip = i.prompt_chip or "Take notes"
             f = font("notice", round(SPEC["type"]["notice"]["size"]))
-            return {"w": min(MAX_W, _even_up(14 + f.getlength(q) + 10 + f.getlength("Take notes") + 20 + 6 + 24 + 6)),
-                    "h": 32, "q": q, "app": i.prompt}
+            return {"w": min(MAX_W, _even_up(14 + f.getlength(q) + 10 + f.getlength(chip) + 20 + 6 + 24 + 6)),
+                    "h": 32, "q": q, "app": i.prompt, "chip": chip}
         if kind in ("hold", "handsfree"):
             return {"w": ST[kind]["w"], "h": ST[kind]["h"]}
         if kind == "busy":
@@ -785,7 +788,9 @@ class Bar:
         return None
 
     def _chip_w(self) -> float:
-        return font("notice", round(SPEC["type"]["notice"]["size"])).getlength("Take notes") + 20
+        v = self.card_view if self.card_kind == "prompt" and self.card_view else self.view
+        chip = (v or {}).get("chip") or "Take notes"
+        return font("notice", round(SPEC["type"]["notice"]["size"])).getlength(chip) + 20
 
     # ---- drawing ----
     def render(self, now: float) -> Image.Image:
@@ -1423,8 +1428,9 @@ class Bar:
         d.rounded_rectangle((x0, g["cy"] - hh, x1, g["cy"] + hh), radius=hh,
                             fill=_c(acc, a * (1.0 if hov == "prompt_yes" else 0.88)))
         f = font("notice", round(SPEC["type"]["notice"]["size"] * s))
-        texts.append(lambda tl, c, p, a=a, x0=x0 / SS, cw=cw / SS: self._text_at(
-            tl, round(x0 + (cw - f.getlength("Take notes")) / 2), c[1], "Take notes", f, _c(p["ink"], a)))
+        chip = view.get("chip") or "Take notes"
+        texts.append(lambda tl, c, p, a=a, x0=x0 / SS, cw=cw / SS, chip=chip: self._text_at(
+            tl, round(x0 + (cw - f.getlength(chip)) / 2), c[1], chip, f, _c(p["ink"], a)))
         texts.append(lambda tl, c, p, a=a, gx=g["x0"] / SS, q=view["q"]: self._text_at(
             tl, round(gx + 14 * s), c[1], q, f, _c(p["content"], a)))
 

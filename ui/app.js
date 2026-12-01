@@ -274,6 +274,7 @@ function wireBanner(box) {
   });
   box.querySelectorAll("[data-meeting-stop]").forEach((b) => b.addEventListener("click", async () => {
     b.disabled = true; b.textContent = "Stopping";
+    if (meetingUi.flush) await meetingUi.flush();  // the last typed notes go in before the summary is written
     try { await post("/api/meeting/stop"); toast("Writing the meeting notes"); } catch (e) { toast(e.message, "err"); b.disabled = false; b.textContent = "Stop"; }
   }));
   box.querySelectorAll("[data-open-meeting]").forEach((b) => b.addEventListener("click", () => { location.hash = `meeting/${b.dataset.openMeeting}`; }));
@@ -291,13 +292,74 @@ function meetingRow(n) {
     <div class="note-actions"><button class="btn small" data-open-meeting="${esc(m.mid)}">Open</button></div></li>`;
 }
 
-const meetingUi = { timer: null, editing: false };
+const meetingUi = { timer: null, editing: false, keys: [], noteTimer: null, flush: null };
+
+const lineKey = (x) => `${x.who}:${x.t}`;
+function tlineHtml(x, editable) {
+  return `<li class="tline ${x.who}" data-t="${x.t}" data-who="${x.who}"><span class="t-clock">${esc(x.clock)}</span><span class="t-who">${esc(x.label)}</span><span class="t-text">${esc(x.text)}${x.edited ? ` <span class="t-ed">edited</span>` : ""}</span>${editable ? `<span class="t-acts"><button class="btn small" data-line-edit>Edit</button><button class="icon-btn" data-line-del title="Delete this line" aria-label="Delete this line">&times;</button></span>` : ""}</li>`;
+}
+function tlinesHtml(d, editable) {
+  const ls = d.lines.map((x) => tlineHtml(x, editable)).join("");
+  return ls ? `<ol class="tlines">${ls}</ol>` : `<p class="muted">${d.live ? "Lines show up here about 5 to 10 seconds after they are said." : "Nothing was heard."}</p>`;
+}
+// while the call runs: new lines are added at the end (a selection, the scroll position and focus stay put)
+function updateLines(pg, d) {
+  const box = pg.querySelector(".m-tbody");
+  if (!box) return;
+  const sel = window.getSelection();
+  if (sel && !sel.isCollapsed && box.contains(sel.anchorNode)) return;  // never redraw under a selection
+  const keys = d.lines.map(lineKey);
+  const old = meetingUi.keys;
+  const atBottom = content.scrollHeight - content.scrollTop - content.clientHeight < 60;
+  const list = box.querySelector(".tlines");
+  if (list && old.length <= keys.length && old.every((k, i) => k === keys[i])) {
+    if (keys.length > old.length) list.insertAdjacentHTML("beforeend", d.lines.slice(old.length).map((x) => tlineHtml(x, false)).join(""));
+  } else box.innerHTML = tlinesHtml(d, false);
+  if (atBottom && keys.length > old.length && old.length) content.scrollTop = content.scrollHeight;
+  meetingUi.keys = keys;
+}
+function heardText(s) {
+  if (s < 0) return "not heard yet";
+  if (s <= 2) return "talking";
+  return s < 60 ? `quiet ${s} s` : `quiet ${Math.round(s / 60)} min`;
+}
+function soundHtml(d) {
+  const sides = [["you", "You"], ["them", d.them || "Them"]].filter(([w]) => d.meters && w in d.meters);
+  const meters = sides.map(([w, lab]) => `<div class="meter ${w}" data-side="${w}"><span class="m-lab">${esc(lab)}</span><span class="m-bar" role="meter" aria-label="${esc(lab)} sound level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(d.meters[w] * 100)}"><i style="width:${Math.round(d.meters[w] * 100)}%"></i></span><span class="m-heard">${heardText(d.heard[w])}</span></div>`).join("");
+  const warn = (d.warnings || []).map((w) => `<li>${esc(w)}</li>`).join("");
+  const stop = d.stopping ? `<div class="m-stopping"><span>Notes stop in <strong>${d.stopping.in} s</strong> (${esc({ silence: "quiet for a while", "time limit": "time limit reached", "call ended": "the call ended" }[d.stopping.reason] || d.stopping.reason)}).</span><button class="btn small accent" data-keep>Keep going</button></div>` : "";
+  return `${stop}<div class="meters">${meters}</div>${warn ? `<ul class="m-warn">${warn}</ul>` : ""}${d.queue > 3 ? `<p class="hint">Catching up: ${d.queue} pieces waiting.</p>` : ""}`;
+}
+function wireSound(pg, mid) {
+  const k = pg.querySelector("[data-keep]");
+  if (k) k.addEventListener("click", async () => { k.disabled = true; try { await post("/api/meeting/keep", { id: mid }); toast("Notes go on", "ok"); } catch (e) { toast(e.message, "err"); } renderMeeting(); });
+}
+function notesBox(d, mid) {
+  return `<section class="card m-sec m-mine"><div class="m-sec-head"><h2>My notes</h2><span class="hint m-note-st" aria-live="polite"></span></div>
+    <textarea class="m-notes" rows="${d.live ? 4 : 3}" maxlength="20000" aria-label="My notes" placeholder="${d.live ? "Type points as they come up. The summary covers every one, in your words." : "Your own notes on this call."}">${esc(d.my_notes || "")}</textarea></section>`;
+}
+function wireNotes(pg, mid) {
+  const ta = pg.querySelector(".m-notes");
+  if (!ta) return;
+  const st = pg.querySelector(".m-note-st");
+  let last = ta.value;
+  const save = async () => {
+    clearTimeout(meetingUi.noteTimer);
+    meetingUi.noteTimer = null;
+    if (ta.value === last) return;
+    const v = ta.value;
+    try { await post("/api/meeting/note", { id: mid, text: v }); last = v; if (st) st.textContent = "Saved"; } catch (e) { if (st) st.textContent = e.message; }
+  };
+  ta.addEventListener("input", () => { if (st) st.textContent = ""; clearTimeout(meetingUi.noteTimer); meetingUi.noteTimer = setTimeout(save, 700); });
+  ta.addEventListener("blur", save);
+  meetingUi.flush = save;
+}
 
 async function renderMeeting() {
   clearTimeout(meetingUi.timer);
   if (state.page !== "meeting" || !state.mid) return;  // left the page: a refresh still due must not draw over another page
   const mid = state.mid;
-  if (!content.querySelector(".meeting-page")) page("Meeting", "", `<div class="meeting-page"><div class="loading">Loading</div></div>`);
+  if (!content.querySelector(".meeting-page")) { page("Meeting", "", `<div class="meeting-page"><div class="loading">Loading</div></div>`); meetingUi.keys = []; }
   let d;
   try { d = await api(`/api/meeting?id=${encodeURIComponent(mid)}`); } catch (e) {
     const pg = state.page === "meeting" && state.mid === mid && content.querySelector(".meeting-page");
@@ -305,57 +367,87 @@ async function renderMeeting() {
     return;
   }
   if (state.page !== "meeting" || state.mid !== mid) return;
-  if (meetingUi.editing) { meetingUi.timer = setTimeout(renderMeeting, 2000); return; }  // never redraw under a half-typed name
-  const n = d.notes || {};
   const live = !!d.live;
-  const tlinesHtml = (dd) => {
-    const ls = dd.lines.map((x) => `<li class="tline ${x.who}"><span class="t-clock">${esc(x.clock)}</span><span class="t-who">${esc(x.label)}</span><span class="t-text">${esc(x.text)}</span></li>`).join("");
-    return ls ? `<ol class="tlines">${ls}</ol>` : `<p class="muted">${dd.live ? "Lines show up here a few seconds after they are said." : "Nothing was heard."}</p>`;
-  };
   const pg = content.querySelector(".meeting-page");
+  const typing = document.activeElement && pg.contains(document.activeElement) && document.activeElement.matches("input, textarea, select");
   const liveKey = live ? `${mid}:${!!d.finishing}` : "";
-  if (live && pg.dataset.live === liveKey) {  // still recording: refresh the lines only, so Stop never moves under the pointer
-    pg.querySelector(".m-tbody").innerHTML = tlinesHtml(d);
-    meetingUi.timer = setTimeout(renderMeeting, 3000);
+  if (live && pg.dataset.live === liveKey) {  // still recording: refresh lines and meters only (Stop and My notes stay put)
+    updateLines(pg, d);
+    const snd = pg.querySelector(".m-sound");
+    if (snd) { snd.innerHTML = soundHtml(d); wireSound(snd, mid); }
+    meetingUi.timer = setTimeout(renderMeeting, 1000);
     return;
   }
+  if (meetingUi.editing || (typing && pg.dataset.live === liveKey && !live)) { meetingUi.timer = setTimeout(renderMeeting, 1500); return; }  // never redraw under typing
+  const oldBox = pg.querySelector(".m-notes");
+  const typed = oldBox ? oldBox.value : null;
+  const hadFocus = oldBox && document.activeElement === oldBox;
+  if (meetingUi.flush) await meetingUi.flush();  // a pending autosave goes in before the page is drawn again
+  if (state.page !== "meeting" || state.mid !== mid) return;
   pg.dataset.live = liveKey;
+  meetingUi.keys = d.lines.map(lineKey);
+  meetingUi.flush = null;
+  const n = d.notes || {};
   const head = content.querySelector(".page-head");
   head.classList.add("m-head");
   head.innerHTML = `<button type="button" class="link back" data-back>Meetings</button>
     <h1 class="meeting-h1">${esc(d.title || (live ? "Meeting notes on" : "Meeting"))}</h1>
     <p class="sub">${esc(d.when)} &middot; ${live ? `<span class="live-time" data-since="${Date.now() - d.secs * 1000}">${clockTime(d.secs)}</span>` : mins(d.secs)}${d.app ? ` &middot; ${esc(d.app)}` : ""} &middot; ${esc(d.engine || "")}</p>
-    ${live ? "" : `<div class="head-actions"><button class="btn small" data-rename>Rename</button></div>`}`;
-  const list =(arr) => `<ul class="m-list">${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
-  const acts = (n.actions || []).map((a) => `<li><span class="a-box" aria-hidden="true"></span><span>${a.who ? `<strong>${esc(a.who)}</strong>: ` : ""}${esc(a.what)}${a.when ? ` <span class="a-when">${esc(a.when)}</span>` : ""}</span></li>`).join("");
+    ${live ? "" : `<div class="head-actions">${d.can_resume ? `<button class="btn small" data-resume title="Carry on taking notes in this meeting">Resume</button>` : ""}<button class="btn small" data-rename>Rename</button><button class="btn small danger" data-delete-meeting>Delete</button></div>`}`;
+  const list = (arr) => `<ul class="m-list">${arr.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
   let body = "";
   if (live) {
     body += d.finishing
       ? `<section class="live-meeting card"><span class="spin" aria-hidden="true"></span><div class="live-text"><strong>Writing the notes</strong><span>Finishing the last pieces and the summary. This takes a few seconds.</span></div></section>`
       : `<section class="live-meeting card"><span class="rec-dot" aria-hidden="true"></span><div class="live-text"><strong>Taking notes</strong>
       <span>Tell the people on the call you're taking notes: in some places everyone has to agree first. Headphones give the cleanest You / Them split.</span></div>
-      <div class="live-actions"><button class="btn small danger" data-meeting-stop>Stop and write the notes</button></div></section>`;
+      <div class="live-actions"><button class="btn small danger" data-meeting-stop>Stop and write the notes</button></div></section>
+      <section class="card m-sec m-sound" aria-live="off">${soundHtml(d)}</section>`;
+    body += notesBox(d, mid);
   } else {
     if (d.working) body += `<div class="m-working">Working on it&hellip;</div>`;
-    if (n.summary && n.summary.length) body += `<section class="card m-sec"><h2>Summary</h2>${list(n.summary)}</section>`;
-    else if (n.how === "rules") body += `<section class="card m-sec"><h2>Summary</h2><p class="muted">${d.kind === "local" ? "Heard on this PC, so no summary was written (it needs a language model online)." : "The summary could not be written" + (n.error ? `: ${esc(n.error)}` : "") + "."}</p>${d.can_online ? `<button class="btn small accent" data-summarise>Summarise online</button><span class="hint"> Sends only the transcript text to your own online engine, once.</span>` : ""}${d.kind !== "local" ? `<button class="btn small" data-summarise>Write the summary again</button>` : ""}</section>`;
-    else if (n.how === "too short" || n.how === "empty") body += `<section class="card m-sec"><h2>Summary</h2><p class="muted">Too little was said for a summary.</p></section>`;
-    if (acts) body += `<section class="card m-sec"><div class="m-sec-head"><h2>Action items</h2><button class="btn small" data-copy-actions>Copy</button></div><ul class="m-acts">${acts}</ul>${n.how === "rules" ? `<p class="hint">Picked by rules from what was said: check them.</p>` : ""}</section>`;
+    const tplSel = `<select data-tpl aria-label="Notes style">${(d.templates || []).map(([k, lab]) => `<option value="${esc(k)}"${k === d.template ? " selected" : ""}>${esc(lab)}</option>`).join("")}</select>`;
+    const again = d.kind !== "local" || d.summary_online
+      ? `<div class="m-tools m-again"><span class="hint">Write again as</span>${tplSel}<button class="btn small" data-summarise-tpl>Write again</button></div>` : "";
+    if ((n.topics && n.topics.length) || (n.summary && n.summary.length)) {
+      const topics = (n.topics || []).map((tp) => `<h3>${esc(tp.name)}</h3>${list(tp.points || [])}`).join("");
+      body += `<section class="card m-sec"><div class="m-sec-head"><h2>Summary</h2>${again}</div>${n.tldr ? `<p class="m-tldr">${esc(n.tldr)}</p>` : ""}${topics || list(n.summary)}${n.fallback ? `<p class="hint">Written by ${esc(n.fallback)}: your usual engine could not do it then.</p>` : ""}</section>`;
+    } else if (n.how === "rules") {
+      const why = d.kind === "local" && !d.summary_online ? "Heard on this PC, so no summary was written (it needs a language model online)." : "The summary could not be written" + (n.error ? `: ${esc(n.error)}` : "") + "." + (n.pending ? " Dictator tries again by itself every 30 minutes." : "");
+      body += `<section class="card m-sec"><div class="m-sec-head"><h2>Summary</h2>${again}</div><p class="muted">${why}</p>${d.can_online ? `<div class="m-tools"><span class="hint">Send only the transcript text to your own online engine, once, as</span>${tplSel}<button class="btn small accent" data-summarise-tpl>Summarise online</button></div>` : ""}</section>`;
+    } else if (n.how === "too short" || n.how === "empty") body += `<section class="card m-sec"><h2>Summary</h2><p class="muted">Too little was said for a summary.</p></section>`;
+    const acts = n.actions || [];
+    if (acts.length) {
+      const owners = [];
+      acts.forEach((a, i) => { const w = a.who || ""; let g = owners.find((o) => o.who === w); if (!g) owners.push(g = { who: w, items: [] }); g.items.push([a, i]); });
+      const rows = owners.map((g) => `${owners.length > 1 || g.who ? `<h3>${esc(g.who || "Not said who")}</h3>` : ""}<ul class="m-acts">${g.items.map(([a, i]) => `<li><label class="a-item${a.done ? " done" : ""}"><input type="checkbox" data-act="${i}"${a.done ? " checked" : ""}><span>${esc(a.what)}${a.when ? ` <span class="a-when">${esc(a.when)}</span>` : ""}</span></label></li>`).join("")}</ul>`).join("");
+      body += `<section class="card m-sec"><div class="m-sec-head"><h2>Next steps</h2><button class="btn small" data-copy-actions>Copy</button></div>${rows}${n.how === "rules" ? `<p class="hint">Picked by rules from what was said: check them.</p>` : ""}</section>`;
+    }
     if (n.decisions && n.decisions.length) body += `<section class="card m-sec"><h2>Decisions</h2>${list(n.decisions)}</section>`;
+    if (n.open_questions && n.open_questions.length) body += `<section class="card m-sec"><h2>Open questions</h2>${list(n.open_questions)}</section>`;
     if (d.failed.length) body += `<section class="card m-sec warn"><h2>Not heard</h2><p class="muted">${d.failed.length} piece${d.failed.length === 1 ? "" : "s"} of the call could not be sent (${esc(d.failed[0].error.replace(/: Try again from Notes$/, ""))}). ${d.failed.some((f) => f.kept) ? "Their audio is kept on this PC for 24 hours." : "Their audio is no longer kept."}</p>${d.failed.some((f) => f.kept) ? `<button class="btn small accent" data-retry-meeting>Try again</button>` : ""}</section>`;
+    body += notesBox(d, mid);
   }
   body += `<section class="card m-sec"><div class="m-sec-head"><h2>Transcript</h2>${live ? "" : `<div class="m-tools"><button class="btn small" data-rename-them>Rename “${esc(d.them || "Them")}”</button><button class="btn small" data-copy-all>Copy all</button><button class="btn small" data-save="md">Save .md</button><button class="btn small" data-save="txt">Save .txt</button></div>`}</div>
-    <div class="m-tbody">${tlinesHtml(d)}</div></section>`;
+    <div class="m-tbody">${tlinesHtml(d, !live)}</div></section>`;
   if (d.cost) body += `<p class="m-cost">${esc(d.cost)}</p>`;
-  content.querySelector(".meeting-page").innerHTML = body;
+  pg.innerHTML = body;
   const root = content;
   root.querySelector("[data-back]").addEventListener("click", () => go("meetings"));
-  wireBanner(root.querySelector(".meeting-page"));
-  // inline rename: the button's row turns into a field with Save / Cancel (Enter / Esc)
-  const inline = (btn, label, value, field, max) => {
+  if (typed !== null) {  // what was in the box stays, cursor and all
+    const nb = pg.querySelector(".m-notes");
+    if (nb && nb.value !== typed) nb.value = typed;
+    if (nb && hadFocus) nb.focus();
+  }
+  wireBanner(pg);
+  wireNotes(pg, mid);
+  const snd = pg.querySelector(".m-sound");
+  if (snd) wireSound(snd, mid);
+  // inline edit: the button's row turns into a field with Save / Cancel (Enter / Esc)
+  const inline = (btn, label, value, max, onSave, wide) => {
     meetingUi.editing = true;
     const f = document.createElement("form");
-    f.className = "inline-edit";
+    f.className = "inline-edit" + (wide ? " wide" : "");
     f.innerHTML = `<input type="text" maxlength="${max}" aria-label="${esc(label)}" placeholder="${esc(label)}" value="${esc(value)}"><button class="btn small accent" type="submit">Save</button><button class="btn small" type="button" data-cancel>Cancel</button>`;
     btn.replaceWith(f);
     const inp = f.querySelector("input");
@@ -365,13 +457,29 @@ async function renderMeeting() {
     inp.addEventListener("keydown", (e) => { if (e.key === "Escape") done(); });
     f.addEventListener("submit", async (e) => {
       e.preventDefault();
-      try { await post("/api/meeting/edit", { id: mid, [field]: inp.value }); toast(savedWord(), "ok"); done(); } catch (err) { toast(err.message, "err"); }
+      try { await onSave(inp.value); toast(savedWord(), "ok"); done(); } catch (err) { toast(err.message, "err"); }
     });
   };
   const rn = root.querySelector("[data-rename]");
-  if (rn) rn.addEventListener("click", () => inline(rn, "Meeting title", d.title || "", "title", 80));
+  if (rn) rn.addEventListener("click", () => inline(rn, "Meeting title", d.title || "", 80, (v) => post("/api/meeting/edit", { id: mid, title: v })));
   const rt = root.querySelector("[data-rename-them]");
-  if (rt) rt.addEventListener("click", () => inline(rt, "The other side: a name, or e.g. Ravi + team", d.them === "Them" ? "" : d.them, "them", 40));
+  if (rt) rt.addEventListener("click", () => inline(rt, "The other side: a name, or e.g. Ravi + team", d.them === "Them" ? "" : d.them, 40, (v) => post("/api/meeting/edit", { id: mid, them: v })));
+  pg.querySelectorAll("[data-line-edit]").forEach((b) => b.addEventListener("click", () => {
+    const li = b.closest(".tline");
+    const x = d.lines.find((l) => String(l.t) === li.dataset.t && l.who === li.dataset.who);
+    if (!x) return;
+    inline(li.querySelector(".t-text"), "The words of this line", x.text, 4000, (v) => post("/api/meeting/line", { id: mid, t: x.t, who: x.who, text: v }), true);
+    li.querySelector(".t-acts").remove();
+  }));
+  pg.querySelectorAll("[data-line-del]").forEach((b) => b.addEventListener("click", async () => {
+    const li = b.closest(".tline");
+    if (!confirm("Delete this line from the transcript?")) return;
+    try { await post("/api/meeting/line", { id: mid, t: Number(li.dataset.t), who: li.dataset.who, delete: true }); toast("Line deleted"); renderMeeting(); } catch (e) { toast(e.message, "err"); }
+  }));
+  pg.querySelectorAll("[data-act]").forEach((c) => c.addEventListener("change", async () => {
+    c.closest(".a-item").classList.toggle("done", c.checked);
+    try { await post("/api/meeting/action", { id: mid, i: Number(c.dataset.act), done: c.checked }); } catch (e) { toast(e.message, "err"); c.checked = !c.checked; }
+  }));
   const copy = async (text, msg) => { try { await post("/api/copy", { text }); toast(msg || "Copied"); } catch (e) { toast(e.message, "err"); } };
   const ca = root.querySelector("[data-copy-actions]");
   if (ca) ca.addEventListener("click", () => copy((n.actions || []).map((a) => `- ${a.who ? `${a.who}: ` : ""}${a.what}${a.when ? ` (${a.when})` : ""}`).join("\n")));
@@ -379,21 +487,34 @@ async function renderMeeting() {
   if (cl) cl.addEventListener("click", () => copy(d.md));
   root.querySelectorAll("[data-save]").forEach((b) => b.addEventListener("click", () => {
     const md = b.dataset.save === "md";
-    const blob = new Blob([md ? d.md : d.md.replace(/^#+ /gm, "").replace(/\*\*/g, "").replace(/- \[ \] /g, "- ")], { type: md ? "text/markdown" : "text/plain" });
+    const blob = new Blob([md ? d.md : d.md.replace(/^#+ /gm, "").replace(/\*\*/g, "").replace(/- \[[ x]\] /g, "- ")], { type: md ? "text/markdown" : "text/plain" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = `${(d.title || "meeting").replace(/[\\/:*?"<>|]+/g, " ").trim()}.${b.dataset.save}`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }));
-  const job = async (path, btn) => {
+  const job = async (path, btn, extra) => {
     btn.disabled = true;
-    try { await post(path, { id: mid }); toast("Working on it"); renderMeeting(); } catch (e) { toast(e.message, "err"); btn.disabled = false; }
+    try { await post(path, { id: mid, ...(extra || {}) }); toast("Working on it"); renderMeeting(); } catch (e) { toast(e.message, "err"); btn.disabled = false; }
   };
-  root.querySelectorAll("[data-summarise]").forEach((b) => b.addEventListener("click", () => job("/api/meeting/summarise", b)));
+  root.querySelectorAll("[data-summarise-tpl]").forEach((b) => b.addEventListener("click", () => {
+    const s = b.parentElement.querySelector("[data-tpl]");
+    job("/api/meeting/summarise", b, { template: s ? s.value : undefined });
+  }));
   const rm = root.querySelector("[data-retry-meeting]");
   if (rm) rm.addEventListener("click", () => job("/api/meeting/retry", rm));
-  if (live || d.working) meetingUi.timer = setTimeout(renderMeeting, live ? 3000 : 1500);
+  const rs = root.querySelector("[data-resume]");
+  if (rs) rs.addEventListener("click", async () => {
+    rs.disabled = true;
+    try { await post("/api/meeting/resume", { id: mid }); toast("Notes go on. Tell the others on the call"); pg.dataset.live = ""; renderMeeting(); } catch (e) { toast(e.message, "err"); rs.disabled = false; }
+  });
+  const del = root.querySelector("[data-delete-meeting]");
+  if (del) del.addEventListener("click", async () => {
+    if (!confirm(`Delete “${d.title || "this meeting"}”: its notes, transcript and any kept audio? This cannot be undone.`)) return;
+    try { await post("/api/meeting/delete", { id: mid }); toast("Meeting deleted"); go("meetings"); } catch (e) { toast(e.message, "err"); }
+  });
+  if (live || d.working) meetingUi.timer = setTimeout(renderMeeting, live ? 1000 : 1500);
 }
 
 // the running clocks on the live banner tick every second without a request
@@ -599,8 +720,11 @@ async function renderSettings() {
       ${row("Position", {left: "Left edge (drag it to move).", right: "Right edge (drag it to move)."}[d.bar_dock] || "Bottom centre (drag it to a side).", `<button class="btn" id="resetBar">Reset position</button>`)}
     </section>
     <section class="group"><h2>Meeting notes</h2>
-      ${row("Ask when a call starts", "When Zoom, Teams, Meet, WhatsApp or another call app starts using the mic, the bar asks “take notes?”. It never starts by itself. Notes started that way stop 30 seconds after the call ends.", check("meeting_detect", v.meeting_detect !== false))}
-      <p class="group-desc">Start or stop any time from the bar's round button, the tray menu, or Notes. Dictator hears both sides through your mic and your speakers; no bot joins the call. Tell the others you're taking notes. On your online engine, each 10-30 second piece of audio is sent, answered and forgotten; the notes stay on this PC, and any audio kept for Try again is deleted after 24 hours.</p>
+      ${row("Ask when a call starts", "When Zoom, Teams, Meet, WhatsApp or another call app starts using the mic, the bar asks “take notes?”. It never starts by itself. Notes started that way stop when the call ends, after a 25-second Keep going card.", check("meeting_detect", v.meeting_detect !== false))}
+      ${row("Open the notes page when notes start", "The live page shows both sides' sound levels, the lines as they come in, and a box for your own notes.", check("meeting_open_window", v.meeting_open_window !== false))}
+      ${row("Notes style", "The shape of the summary. You can write any meeting again in another style from its page.", sel("meeting_template", [["auto", "Auto"], ["one_on_one", "1:1"], ["sales", "Sales or parent call"], ["standup", "Stand-up"], ["interview", "Interview"], ["custom", "My own"]], v.meeting_template || "auto"))}
+      ${(v.meeting_template === "custom") ? row("My own style", "What the notes should always cover, in your words. Saved when you click away.", `<textarea class="m-custom" data-key="meeting_custom_instructions" rows="3" maxlength="1500" placeholder="e.g. Always list the fee, the camp dates and what the parent worries about.">${esc(v.meeting_custom_instructions || "")}</textarea>`) : ""}
+      <p class="group-desc">Start or stop any time from the bar's round button, the tray menu, or Meetings. Dictator hears both sides through your mic and every speaker or headset the PC plays on; no bot joins the call. Tell the others you're taking notes. On your online engine, each 4 to 30 second piece of audio is sent, answered and forgotten; the notes stay on this PC, and any audio kept for Try again is deleted after 24 hours.</p>
     </section>
     <section class="group"><h2>Theme</h2>
       <div class="row"><div class="row-text"><div class="row-title">Look and words</div><div class="row-desc">Dictator: "Aladeen!", a rocket that gets its round nose sharpened to a point, and ranks. Plain: none of it.</div></div>
@@ -653,6 +777,7 @@ async function renderSettings() {
     let value = el.type === "checkbox" ? el.checked : el.value;
     if (["max_seconds", "keep_audio_hours"].includes(key)) value = Number(value);
     await save(key, value, el);
+    if (key === "meeting_template") renderSettings();  // "My own" shows its box
   }));
   box.querySelectorAll('input[name="theme"]').forEach((el) => el.addEventListener("change", async () => {
     state.theme = el.value; document.body.dataset.theme = el.value;

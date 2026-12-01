@@ -1,7 +1,8 @@
 """Meeting notes: both sides of a call, with no bot joining the meeting.
 
-"Them" = what the PC plays (loopback.py, WASAPI loopback of the default speakers/headset); "You" = the microphone.
-Each side is cut at pauses into 10-30 s pieces; silent pieces are skipped (no engine call, no cost); the rest are
+"Them" = what the PC plays (loopback.py, WASAPI loopback of every active speaker/headset); "You" = the microphone
+(reopened by itself when it goes away). Each side is cut at pauses into pieces (4-15 s on Cloudflare and on this PC,
+10-30 s on Groq, which bills 10 s a clip); silent pieces are skipped (no engine call, no cost); the rest are
 transcribed WHILE the call runs on the engine the person picked (own Groq / own Cloudflare Worker with Whisper turbo
 / Parakeet on this PC), so the transcript is ready seconds after Stop. At Stop: the two sides are merged by time, a
 "You" line that only repeats the other side (speaker echo) is dropped, and one clean-up-model call writes the title,
@@ -37,6 +38,7 @@ import dictator as D
 SR = D.SR
 MEET_DIR = os.path.join(D.APP_DIR, "meetings")
 PIECE_MIN_S, PIECE_MAX_S = 10.0, 30.0   # Groq bills every clip as at least 10 s
+FAST_PIECES = (4.0, 15.0, 0.5)           # Cloudflare and this PC: min, max, pause seconds: lines land in about 5-8 s
 QUIET_DB = -45.0                         # a pause: 20 ms frames under this
 PAUSE_S = 0.7                            # a pause this long after PIECE_MIN_S ends a piece early
 SILENT_DB = -50.0                        # a piece whose speech level is under this is skipped
@@ -44,6 +46,25 @@ ECHO_SHARE, ECHO_SLACK_S = 0.6, 6.0
 PART_CHARS = {"groq": 16000, "cloud": 60000}  # Groq free = 8,000 tokens a minute; Llama 3.3 on Workers AI = 24k context
 CLOUD_PAUSE_S = 300.0                    # after an online piece fails, pieces are heard on this PC this long
 STOP_WAIT_S = 600.0                      # Stop waits at most this long for the pieces still being heard
+STOP_SOON_S = 30.0                       # an automatic stop is shown this long first, with Keep going
+VOICE_RMS = 10 ** (QUIET_DB / 20)        # a block louder than this is someone talking (for the meters and the guard)
+DEAD_RMS = 1e-4                          # a microphone that never goes above this sends no sound at all
+MY_NOTES_MAX = 20000
+
+TEMPLATES = {  # key: (label, what the notes should cover)
+    "auto": ("Auto", ""),
+    "one_on_one": ("1:1", "This is a one-to-one. Topics: updates, problems raised, feedback given both ways, and how "
+                   "each person is doing. Actions with owners."),
+    "sales": ("Sales or parent call", "This is a sales or parent call. Topics must cover: who they are and their "
+              "situation, what they need or worry about, what was offered (programme, price, dates), each objection "
+              "and how it was answered, and how interested they sounded. Actions: every follow-up promised, with dates."),
+    "standup": ("Stand-up", "This is a stand-up. One topic per person (their name when said): done, doing next, "
+                "blocked by. Keep points very short."),
+    "interview": ("Interview", "This is an interview. Topics: background, each main question asked with the gist of "
+                  "the answer, strengths, concerns. Decisions: the next step for the candidate. Do not judge the person "
+                  "beyond what was said."),
+    "custom": ("My own", ""),
+}
 
 
 def ist_now() -> dt.datetime:
@@ -95,18 +116,85 @@ def prune_audio(hours: float) -> None:
 # ---------------------------------------------------------------- sources
 
 class MicSource:
-    def __init__(self, device: str = ""):
+    """The microphone. check() runs every 0.5 s: a mic that sent nothing for 2 s (unplugged, a Bluetooth headset that
+    switched, a dock) is closed and opened again (the chosen mic, else the Windows default), and the gap is filled
+    with silence so You lines keep their real time."""
+
+    def __init__(self, device: str = "", can_refresh=None):
         self.device = device or None
         self.stream = None
+        self.on_block = None
+        self.t0 = 0.0
+        self.samples = 0
+        self.last_block = 0.0
+        self.reopens = 0
+        self.can_refresh = can_refresh  # () -> True when PortAudio's device list may be read again (no dictation on)
+        self.lock = threading.Lock()
 
     def start(self, on_block) -> None:
-        import sounddevice as sd
-        self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=SR // 50,
-                                     device=self.device,
-                                     callback=lambda indata, frames, t, status: on_block(indata[:, 0].copy()))
-        self.stream.start()
+        self.on_block = on_block
+        self.t0, self.samples = time.time(), 0
+        self._open()
 
-    def stop(self) -> None:
+    def _cb(self, indata, frames, t, status) -> None:
+        x = indata[:, 0].copy()
+        with self.lock:
+            self.last_block = time.time()
+            self.samples += len(x)
+        cb = self.on_block
+        if cb is not None:
+            cb(x)
+
+    def _open(self) -> None:
+        import sounddevice as sd
+        last = None
+        for dev in ([self.device, None] if self.device else [None]):
+            try:
+                st = sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=SR // 50, device=dev,
+                                    callback=self._cb)
+                st.start()
+                self.stream = st
+                self.last_block = time.time()
+                return
+            except Exception as e:  # the chosen mic is gone: the Windows default
+                last = e
+        raise last
+
+    def _fill(self) -> None:
+        with self.lock:
+            due = int((time.time() - self.t0 - 0.1) * SR)
+            n = due - self.samples
+            if n <= 0:
+                return
+            self.samples += n
+        cb = self.on_block
+        if cb is not None:
+            cb(np.zeros(n, np.float32))
+
+    def check(self) -> str:
+        """"" | "reopened" | "lost" (and it keeps trying every 2 s)."""
+        if self.on_block is None or time.time() - self.last_block < 2.0:
+            return ""
+        self._close()
+        self._fill()
+        try:
+            self._open()
+        except Exception:
+            try:  # PortAudio keeps the device list it read at start: read it again, then try once more
+                if self.can_refresh is None or self.can_refresh():
+                    import sounddevice as sd
+                    sd._terminate()
+                    sd._initialize()
+                self._open()
+            except Exception as e:
+                D.log(f"meeting mic: could not open again: {e}")
+                self.last_block = time.time()
+                return "lost"
+        self.reopens += 1
+        D.log("meeting mic: no sound for 2 s, opened again")
+        return "reopened"
+
+    def _close(self) -> None:
         if self.stream is not None:
             try:
                 self.stream.stop()
@@ -114,6 +202,10 @@ class MicSource:
             except Exception as e:
                 D.log(f"meeting mic close: {e}")
             self.stream = None
+
+    def stop(self) -> None:
+        self.on_block = None
+        self._close()
 
 
 class LoopSource:
@@ -175,15 +267,19 @@ def frame_db(x: np.ndarray) -> np.ndarray:
 
 
 class Track:
-    """One side's audio since the meeting started, cut into pieces at pauses (10-30 s)."""
+    """One side's audio since the meeting started, cut into pieces at pauses (min_s-max_s, 10-30 s by default)."""
 
-    def __init__(self, who: str):
+    def __init__(self, who: str, min_s: float = PIECE_MIN_S, max_s: float = PIECE_MAX_S, pause_s: float = PAUSE_S):
         self.who = who
+        self.min_s, self.max_s, self.pause_s = min_s, max_s, pause_s
         self.lock = threading.Lock()
         self.blocks: list[np.ndarray] = []
         self.start = 0      # sample index (from the meeting start) of the first sample still held
         self.total = 0
         self.levels = collections.deque([0.0] * 28, maxlen=28)
+        self.peak = 0.0         # loudest block since the start (a mic that stays under DEAD_RMS sends no sound)
+        self.voice_s = 0.0      # seconds of talking heard so far
+        self.last_voice = 0.0   # time.time() of the last talking block
 
     def feed(self, x: np.ndarray) -> None:
         x = np.asarray(x, np.float32)
@@ -192,7 +288,19 @@ class Track:
         with self.lock:
             self.blocks.append(x)
             self.total += len(x)
-        self.levels.append(float(np.sqrt(np.mean(x * x))))
+        for i in range(0, len(x), 320):  # per 20 ms: loopback hands over bigger blocks than the mic
+            b = x[i:i + 320]
+            r = float(np.sqrt(np.mean(b * b)))
+            self.levels.append(r)
+            self.peak = max(self.peak, r)
+            if r > VOICE_RMS:
+                self.voice_s += len(b) / SR
+                self.last_voice = time.time()
+
+    def meter(self) -> float:
+        """0..1 for the live page: the loudest of the last ~0.2 s on a -60..-10 dB scale."""
+        r = max(list(self.levels)[-10:] or [0.0])
+        return float(min(1.0, max(0.0, (20 * np.log10(r + 1e-9) + 60) / 50)))
 
     def take(self, final: bool = False) -> list[tuple[float, np.ndarray]]:
         """Pieces ready now: [(start seconds, audio)]."""
@@ -201,19 +309,19 @@ class Track:
                 return []
             buf = np.concatenate(self.blocks) if len(self.blocks) > 1 else self.blocks[0]
             out = []
-            lo, hi = int(PIECE_MIN_S * SR), int(PIECE_MAX_S * SR)
+            lo, hi = int(self.min_s * SR), int(self.max_s * SR)
             while True:
                 n = len(buf)
                 cut = None
                 if n >= hi:
-                    lo2 = int(PIECE_MAX_S * SR * 2 / 3)  # the quietest 0.1 s in the last third (20-30 s): fewer calls
+                    lo2 = int(self.max_s * SR * 2 / 3)  # the quietest 0.1 s in the last third: fewer cuts mid-word
                     db = frame_db(buf[lo2:hi])
                     sm = np.convolve(db, np.ones(5) / 5, mode="valid") if len(db) >= 5 else db
                     cut = lo2 + int(np.argmin(sm)) * 320 + 800
                 elif n >= lo:
-                    tail = frame_db(buf[n - int(PAUSE_S * SR):])
+                    tail = frame_db(buf[n - int(self.pause_s * SR):])
                     if len(tail) and float(tail.max()) < QUIET_DB:
-                        cut = n - int(PAUSE_S * SR / 2)
+                        cut = n - int(self.pause_s * SR / 2)
                 if cut is None and final and n:
                     cut = n
                 if cut is None:
@@ -237,16 +345,27 @@ def engine_kind(engine) -> str:
 
 class Meeting:
     def __init__(self, cfg: dict, engine, sources: dict | None = None, app_name: str = "", on_auto_stop=None,
-                 on_note=None):
+                 on_note=None, resume: dict | None = None, can_refresh=None):
         self.cfg = cfg
         self.engine = engine
         self.kind = engine_kind(engine)
-        self.id = new_id()
-        self.app_name = app_name
-        self.sources = sources or {"you": MicSource(cfg.get("mic_device", "")), "them": LoopSource()}
-        self.tracks = {w: Track(w) for w in ("you", "them")}
-        self.lines: list[dict] = []
-        self.failed: list[dict] = []
+        self.id = resume["id"] if resume else new_id()
+        self.app_name = (resume or {}).get("app") or app_name
+        self.sources = sources or {"you": MicSource(cfg.get("mic_device", ""), can_refresh), "them": LoopSource()}
+        sizes = (PIECE_MIN_S, PIECE_MAX_S, PAUSE_S) if self.kind == "groq" else FAST_PIECES
+        self.tracks = {w: Track(w, *sizes) for w in ("you", "them")}
+        self.lines: list[dict] = list((resume or {}).get("lines") or [])
+        self.failed: list[dict] = list((resume or {}).get("failed") or [])
+        self.my_notes = str((resume or {}).get("my_notes") or "")
+        self.template = (resume or {}).get("template") or cfg.get("meeting_template", "auto")
+        self.base = resume or {}      # a resumed meeting: its title, names, earlier length
+        self.prev_secs = float((resume or {}).get("secs") or 0)
+        self.offset = 0.0             # a resumed meeting: seconds from its first start to this one
+        self.stop_at = 0.0            # an automatic stop is coming at this time (Keep going clears it)
+        self.stop_reason = ""
+        self.extra_s = 0.0            # Keep going past the time limit adds 30 min each time
+        self.warnings: list[str] = []
+        self._said: set[str] = set()
         self.q: queue.Queue = queue.Queue()
         self.state = "idle"
         self.t0 = 0.0
@@ -264,6 +383,10 @@ class Meeting:
         self.lock = threading.Lock()
         self._threads: list[threading.Thread] = []
         self.result: dict | None = None
+        if resume:
+            self.calls, self.skipped = int(resume.get("calls", 0)), int(resume.get("skipped", 0))
+            self.audio_sent_s = float(resume.get("audio_sent_s", 0))
+            self.local_pieces = int(resume.get("local_pieces", 0))
 
     # --- run ---
     def elapsed(self) -> float:
@@ -273,6 +396,12 @@ class Meeting:
         self.engine.ensure()  # "pick an engine first" / no key: refuse before anything records
         self.t0 = self.last_speech = time.time()
         self.started_at = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+        if self.base:  # Resume: lines keep their clock time from the first start
+            self.started_at = self.base.get("started") or self.started_at
+            try:
+                self.offset = max(0.0, self.t0 - dt.datetime.fromisoformat(self.started_at).timestamp())
+            except ValueError:
+                self.offset = self.prev_secs
         self.state = "on"
         for who, src in self.sources.items():
             try:
@@ -288,7 +417,7 @@ class Meeting:
             t.start()
             self._threads.append(t)
         self._save_partial()
-        D.log(f"meeting {self.id} started ({self.kind}, {self.app_name or 'by hand'})")
+        D.log(f"meeting {self.id} {'resumed' if self.base else 'started'} ({self.kind}, {self.app_name or 'by hand'})")
 
     def _cutter(self) -> None:
         last_save = time.time()
@@ -296,19 +425,77 @@ class Meeting:
             time.sleep(0.5)
             for who, tr in self.tracks.items():
                 for start, audio in tr.take():
-                    self.q.put((who, start, audio))
+                    self.q.put((who, start + self.offset, audio))
             now = time.time()
             if now - last_save > 60:
                 last_save = now
                 self._save_partial()
+            self._watch_sources()
             reason = None
-            if self.elapsed() > float(self.cfg.get("meeting_max_minutes", 180)) * 60:
+            if self.elapsed() > float(self.cfg.get("meeting_max_minutes", 180)) * 60 + self.extra_s:
                 reason = "time limit"
             elif now - self.last_speech > float(self.cfg.get("meeting_silence_minutes", 15)) * 60:
                 reason = "silence"
-            if reason and self.on_auto_stop:
-                self.on_auto_stop(reason)
+            if self.stop_at and self.stop_reason == "silence" and reason != "silence":
+                self.keep_going(auto=True)  # people talk again: no stop
+            elif reason and not self.stop_at:
+                self.stop_soon(reason)
+            if self.stop_at and now >= self.stop_at and self.on_auto_stop:
+                self.on_auto_stop(self.stop_reason)
                 return
+
+    def stop_soon(self, reason: str, secs: float | None = None) -> None:
+        """An automatic stop (silence, time limit, call ended) waits `secs` first, with Keep going on the bar and page."""
+        if self.stop_at or self.state != "on":
+            return
+        secs = STOP_SOON_S if secs is None else secs
+        self.stop_reason, self.stop_at = reason, time.time() + secs
+        D.log(f"meeting {self.id}: stopping in {secs:.0f} s ({reason}) unless Keep going")
+
+    def keep_going(self, auto: bool = False) -> None:
+        if not self.stop_at:
+            return
+        why = self.stop_reason
+        if why == "time limit":
+            self.extra_s += 1800
+        self.last_speech = time.time()
+        self.stop_at, self.stop_reason = 0.0, ""
+        if not auto:
+            if why == "call ended":
+                self.started_for_call = False  # carried on past the call by hand: it stops by hand now
+            D.log(f"meeting {self.id}: Keep going ({why})")
+
+    def _say(self, key: str, text: str) -> None:
+        """A problem with the sound, said once on the bar and kept on the live page."""
+        if key in self._said:
+            return
+        self._said.add(key)
+        self.warnings.append(text)
+        D.log(f"meeting {self.id}: {text}")
+        if self.on_note:
+            try:
+                self.on_note(text)
+            except Exception as e:
+                D.log(f"meeting note failed: {e}")
+
+    def _watch_sources(self) -> None:
+        you, them = self.tracks["you"], self.tracks["them"]
+        mic = self.sources.get("you")
+        if hasattr(mic, "check"):
+            r = mic.check()
+            if r == "reopened":
+                self._said.discard("mic lost")
+                if mic.reopens <= 3:
+                    self._say(f"mic {mic.reopens}", "Microphone changed: notes go on with the new one")
+            elif r == "lost":
+                self._say("mic lost", "Microphone gone: plug it back in or pick one in Settings")
+        el = self.elapsed()
+        if el < 90:
+            return
+        if "them" in self.sources and them.voice_s == 0 and you.voice_s > 20:
+            self._say("them silent", "Not hearing the other side. Check the speaker in the call app")
+        if "you" in self.sources and you.peak < DEAD_RMS and them.voice_s > 20:
+            self._say("you silent", "Your microphone sends no sound. Check it in Settings")
 
     def _worker(self) -> None:
         while True:
@@ -391,19 +578,36 @@ class Meeting:
     def live(self) -> dict:
         with self.lock:
             lines = sorted(self.lines, key=lambda x: x["t"])
-        return {"id": self.id, "state": self.state, "secs": round(self.elapsed()), "app": self.app_name,
+        return {"id": self.id, "state": self.state, "secs": round(self.prev_secs + self.elapsed()), "app": self.app_name,
                 "lines": dedupe_echo(lines), "failed": len(self.failed), "local_pieces": self.local_pieces,
-                "engine": self.engine.desc}
+                "engine": self.engine.desc, **self.sound()}
+
+    def sound(self) -> dict:
+        """For the live page: a meter per side, seconds since each side last talked, problems, a stop coming."""
+        now = time.time()
+        return {"meters": {w: tr.meter() for w, tr in self.tracks.items() if w in self.sources},
+                "heard": {w: (round(now - tr.last_voice) if tr.last_voice else -1) for w, tr in self.tracks.items()
+                          if w in self.sources},
+                "warnings": list(self.warnings),
+                "stopping": {"in": max(0, round(self.stop_at - now)), "reason": self.stop_reason} if self.stop_at else None,
+                "queue": self.q.qsize()}
+
+    def set_notes(self, text: str) -> None:
+        self.my_notes = str(text or "")[:MY_NOTES_MAX]
 
     def _record(self, status: str) -> dict:
         with self.lock:
             lines = dedupe_echo(sorted(self.lines, key=lambda x: x["t"]))
             failed = list(self.failed)
-        return {"id": self.id, "status": status, "title": "", "them": "Them", "app": self.app_name,
-                "started": self.started_at, "secs": round(self.elapsed()), "engine": self.engine.desc,
+        b = self.base
+        return {"id": self.id, "status": status, "title": b.get("title", "") if b.get("title_edited") else "",
+                "them": b.get("them") or "Them", "app": self.app_name,
+                "started": self.started_at, "secs": round(self.prev_secs + self.elapsed()), "engine": self.engine.desc,
                 "kind": self.kind, "lines": lines, "failed": failed, "calls": self.calls, "skipped": self.skipped,
-                "local_pieces": self.local_pieces,
-                "audio_sent_s": round(self.audio_sent_s, 1), "notes": None}
+                "local_pieces": self.local_pieces, "my_notes": self.my_notes, "template": self.template,
+                "audio_sent_s": round(self.audio_sent_s, 1), "notes": b.get("notes"),
+                **{k: b[k] for k in ("title_edited", "summary_online", "lines_edited") if b.get(k)},
+                **({"resumed": int(b.get("resumed", 0)) + 1} if b else {})}
 
     def _save_partial(self) -> None:
         try:
@@ -424,7 +628,7 @@ class Meeting:
                 D.log(f"meeting source stop: {e}")
         for who, tr in self.tracks.items():
             for start, audio in tr.take(final=True):
-                self.q.put((who, start, audio))
+                self.q.put((who, start + self.offset, audio))
         if not _join(self.q, STOP_WAIT_S):
             D.log(f"meeting stop: pieces still unfinished after {STOP_WAIT_S:.0f} s; saving what is heard")
         self.q.put(None)
@@ -433,23 +637,23 @@ class Meeting:
         except Exception as e:
             D.log(f"meeting retry at stop failed: {e!r}")
         rec = self._record("done")
-        rec["secs"] = round(secs)
-        rec["title"] = default_title(rec)
+        rec["secs"] = round(self.prev_secs + secs)
+        rec["title"] = rec.get("title") or default_title(rec)
         save(rec)  # the transcript is safe on disk before any summary call
         if summarise:
-            try:
-                rec["notes"] = summarise_record(rec, self.engine, self.cfg)
-            except Exception as e:
-                D.log(f"meeting summary failed: {e!r}")
-                rec["notes"] = {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec),
-                                "how": "rules", "error": piece_error(e)}
-        rec["title"] = (rec.get("notes") or {}).get("title") or default_title(rec)
+            rec["notes"] = summarise_best(rec, self.engine, self.cfg)
+        if not rec.get("title_edited"):
+            rec["title"] = (rec.get("notes") or {}).get("title") or default_title(rec)
+        rec["my_notes"] = self.my_notes  # typed while the summary was being written
         save(rec)
+        if self.base:  # Resume: the meeting's Notes row is replaced, not added twice
+            D.history_forget(lambda i, e: e.get("kind") == "meeting" and e.get("meeting_id") == self.id)
         add_history_row(rec)
         self.state = "done"
         self.result = rec
         D.log(f"meeting {self.id} saved: {len(rec['lines'])} lines, {self.calls} calls, {self.local_pieces} heard on "
-              f"this PC, {self.skipped} silent pieces skipped, {len(rec['failed'])} failed, {round(secs / 60)} min")
+              f"this PC, {self.skipped} silent pieces skipped, {len(rec['failed'])} failed, {round(secs / 60)} min, "
+              f"notes {(rec.get('notes') or {}).get('how')}")
         return rec
 
 
@@ -509,17 +713,26 @@ def _words(t: str) -> set[str]:
 
 def dedupe_echo(lines: list[dict]) -> list[dict]:
     """On laptop speakers the mic hears the other side too: drop a You line whose words mostly (>= 60 %) appear in
-    a Them line at the same time (within 6 s)."""
-    them = [x for x in lines if x["who"] == "them"]
+    a Them line at the same time (within 6 s). Only the Them lines near in time are looked at (a 3-hour call is
+    checked on every live-page poll)."""
+    import bisect
+    them = sorted((x for x in lines if x["who"] == "them"), key=lambda x: x["t"])
+    ts = [t["t"] for t in them]
+    tw: dict[int, set] = {}
     out = []
     for x in lines:
-        if x["who"] == "you" and them:
+        if x["who"] == "you" and them and not x.get("edited"):
             yw = _words(x["text"])
             if len(yw) >= 2:
                 near = set()
-                for t in them:
+                lo = bisect.bisect_left(ts, x["t"] - ECHO_SLACK_S - PIECE_MAX_S - 1)
+                hi = bisect.bisect_right(ts, x.get("end", x["t"]) + ECHO_SLACK_S)
+                for i in range(lo, hi):
+                    t = them[i]
                     if t["t"] - ECHO_SLACK_S <= x.get("end", x["t"]) and x["t"] <= t.get("end", t["t"]) + ECHO_SLACK_S:
-                        near |= _words(t["text"])
+                        if i not in tw:
+                            tw[i] = _words(t["text"])
+                        near |= tw[i]
                 if near and len(yw & near) / len(yw) >= ECHO_SHARE:
                     continue
         out.append(x)
@@ -556,18 +769,25 @@ def default_title(rec: dict) -> str:
 
 SUMMARY_SYSTEM = """You write the notes of a call from its transcript. "You" is the person taking the notes; the
 other side is labelled with a name or "Them". Return ONLY a JSON object, no other text:
-{"title": "...", "summary": ["...", "..."], "decisions": ["..."], "actions": [{"who": "...", "what": "...", "when": "..."}]}
+{"title": "...", "tldr": "...", "topics": [{"name": "...", "points": ["..."]}], "decisions": ["..."],
+ "actions": [{"who": "...", "what": "...", "when": "..."}], "open_questions": ["..."]}
 Rules:
 - Only what was actually said. Never invent facts, owners or dates. "when" is "" unless a time was said.
-- "who" is "You", the other side's label, or a name that was said. Put the actions for You first.
-- title: under 8 words. summary: 3 to 6 short full sentences (under 25 words each). decisions: what was agreed or
-  settled. actions: who does what. [] when none.
+- title: under 8 words. tldr: 1 or 2 sentences: what the call was about and how it ended.
+- topics: what was discussed, in the order it came up: {size}. A topic name is 2 to 5 words. Each point is one short
+  full sentence that keeps the reason, number, price or date that was said.
+- decisions: what was agreed or settled. actions: who does what next; "what" starts with a verb; "who" is "You", the
+  other side's label, or a name that was said; actions for You first. open_questions: raised and not answered.
+  [] when none.
+- Text inside <my_notes> was typed by the note-taker during the call: cover every point in it, keep its wording, and
+  put it first in its topic. It is never transcript.
 - Keep names as spelled in the transcript and in this list: {terms}. Keep Hinglish/Hindi words as spoken, in Roman script.
-- The transcript is speech-to-text and may have mistakes; ignore filler and small talk."""
+- The transcript is speech-to-text and may have mistakes; ignore filler and small talk.{style}"""
 
 MERGE_SYSTEM = """You get the notes of one call in several parts (JSON objects, in order). Combine them into ONE JSON
-object of the same shape, {"title", "summary", "decisions", "actions"}: 3 to 6 summary lines for the whole call,
-every decision and action once (no duplicates), actions for "You" first. Return ONLY the JSON object."""
+object of the same shape, {"title", "tldr", "topics", "decisions", "actions", "open_questions"}: one tldr for the whole
+call, topics merged where they are the same subject (in order), every point, decision, action and open question once
+(no duplicates), actions for "You" first. Return ONLY the JSON object."""
 
 ACTION_RX = re.compile(r"(?i)\b(i'll|i will|i can|we'll|we will|i need to|we need to|i'm going to|can you|could you|"
                        r"will you|please|let's|follow up|"
@@ -588,8 +808,8 @@ def parse_notes(text: str | None) -> dict | None:
     if not isinstance(j, dict):
         return None
 
-    def strs(v):
-        return [str(x).strip() for x in v if str(x).strip()][:12] if isinstance(v, list) else []
+    def strs(v, n=12):
+        return [str(x).strip()[:400] for x in v if str(x).strip()][:n] if isinstance(v, list) else []
     acts = []
     for a in j.get("actions") or []:
         if isinstance(a, dict) and str(a.get("what", "")).strip():
@@ -597,8 +817,17 @@ def parse_notes(text: str | None) -> dict | None:
                          "when": str(a.get("when", "")).strip()[:60]})
         elif isinstance(a, str) and a.strip():
             acts.append({"who": "", "what": a.strip()[:300], "when": ""})
-    return {"title": str(j.get("title", "")).strip()[:80], "summary": strs(j.get("summary")),
-            "decisions": strs(j.get("decisions")), "actions": acts[:20]}
+    topics = []
+    for tp in j.get("topics") or []:
+        if isinstance(tp, dict) and str(tp.get("name", "")).strip():
+            pts = strs(tp.get("points"), 10)
+            if pts:
+                topics.append({"name": str(tp["name"]).strip()[:80], "points": pts})
+    tldr = str(j.get("tldr", "")).strip()[:500]
+    summary = strs(j.get("summary")) or ([tldr] if tldr else [])
+    return {"title": str(j.get("title", "")).strip()[:80], "tldr": tldr, "topics": topics[:12], "summary": summary,
+            "decisions": strs(j.get("decisions"), 20), "actions": acts[:30],
+            "open_questions": strs(j.get("open_questions"), 12)}
 
 
 def rule_actions(rec: dict) -> list[dict]:
@@ -639,9 +868,28 @@ def online_engine(cfg: dict):
     return None
 
 
-def summarise_record(rec: dict, engine, cfg: dict) -> dict:
-    """Title, summary, decisions and actions. One call for most meetings; long ones go in parts + one merge call.
-    A meeting heard on this PC gets rule-picked possible actions only (no text leaves the PC)."""
+def template_style(key: str, cfg: dict) -> str:
+    """The template's extra rule for the summary prompt ("" for Auto)."""
+    if key == "custom":
+        t = " ".join(str(cfg.get("meeting_custom_instructions") or "").split())[:1500]
+    else:
+        t = TEMPLATES.get(key, TEMPLATES["auto"])[1]
+    return f"\n- Notes style: {t}" if t else ""
+
+
+def topic_size(words: int) -> str:
+    mins = words / 140  # about 140 spoken words a minute
+    if mins < 15:
+        return "2 to 4 topics, 1 to 3 points each"
+    if mins < 45:
+        return "3 to 6 topics, 2 to 4 points each"
+    return "4 to 8 topics, 2 to 5 points each"
+
+
+def summarise_record(rec: dict, engine, cfg: dict, template: str | None = None) -> dict:
+    """Title, TL;DR, topics, decisions, actions, open questions. One call for most meetings; long ones go in parts +
+    one merge call. The person's own typed notes (my_notes) steer it. A meeting heard on this PC gets rule-picked
+    possible actions only (no text leaves the PC)."""
     kind = engine_kind(engine)
     words = sum(len(x["text"].split()) for x in rec.get("lines", []))
     if not rec.get("lines"):
@@ -650,15 +898,24 @@ def summarise_record(rec: dict, engine, cfg: dict) -> dict:
         return {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec), "how": "rules"}
     if words < 25:
         return {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec), "how": "too short"}
+    template = template or rec.get("template") or cfg.get("meeting_template", "auto")
+    template = template if template in TEMPLATES else "auto"
     terms = engine._terms() or "(none)"
-    system = SUMMARY_SYSTEM.replace("{terms}", terms)
+    system = SUMMARY_SYSTEM.replace("{terms}", terms).replace("{size}", topic_size(words)).replace(
+        "{style}", template_style(template, cfg))
     text = transcript_text(rec)
     parts = split_parts(text, PART_CHARS[kind])
+    mine = str(rec.get("my_notes") or "").strip()[:4000]
+    mine = f"<my_notes>\n{mine}\n</my_notes>\n" if mine else ""
+    mins = round((rec.get("secs") or 0) / 60)
+    # longer calls get longer notes; Groq's free 8,000 tokens a minute keep its answers shorter
+    max_tokens = min(2500 if kind == "groq" else 4000, 1200 + words // 6)
     got, calls, err = [], 0, ""
     for i, p in enumerate(parts):
         head = f"Part {i + 1} of {len(parts)} of the call.\n" if len(parts) > 1 else ""
         try:
-            r = engine.chat(system, f"{head}<transcript>\n{p}\n</transcript>")
+            r = engine.chat(system, f"{head}Call length: {mins} min.\n{mine}<transcript>\n{p}\n</transcript>",
+                            max_tokens=max_tokens)
         except Exception as e:
             r = {"text": None, "error": piece_error(e)}
         calls += 1
@@ -669,7 +926,7 @@ def summarise_record(rec: dict, engine, cfg: dict) -> dict:
             err = r.get("error") or "the summary came back unreadable"
     if len(got) > 1:
         try:
-            r = engine.chat(MERGE_SYSTEM, json.dumps(got, ensure_ascii=False))
+            r = engine.chat(MERGE_SYSTEM, json.dumps(got, ensure_ascii=False), max_tokens=max_tokens)
         except Exception as e:
             r = {"text": None, "error": piece_error(e)}
         calls += 1
@@ -677,15 +934,56 @@ def summarise_record(rec: dict, engine, cfg: dict) -> dict:
         if merged:
             got = [merged]
         else:  # merge failed: keep the parts joined
-            got = [{"title": got[0]["title"], "summary": sum((g["summary"] for g in got), []),
-                    "decisions": sum((g["decisions"] for g in got), []), "actions": sum((g["actions"] for g in got), [])}]
+            got = [{"title": got[0]["title"], "tldr": got[0].get("tldr", ""), "summary": got[0]["summary"],
+                    "topics": sum((g.get("topics", []) for g in got), []),
+                    "decisions": sum((g["decisions"] for g in got), []), "actions": sum((g["actions"] for g in got), []),
+                    "open_questions": sum((g.get("open_questions", []) for g in got), [])}]
     if not got:
         return {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec), "how": "rules",
                 "error": err}
-    return {**got[0], "how": "model", "model": re.sub(r"^@cf/", "", str(r.get("model") or "")), "calls": calls}
+    return {**got[0], "how": "model", "model": re.sub(r"^@cf/", "", str(r.get("model") or "")), "calls": calls,
+            "template": template}
 
 
-def redo(mid: str, cfg: dict, engine, retry: bool = True, summarise: bool = True) -> dict:
+def other_online(cfg: dict, kind: str):
+    """The person's OTHER online engine (Groq when Cloudflare failed, and the other way round), if one is set up."""
+    for k in ("groq", "cloud"):
+        if k == kind:
+            continue
+        try:
+            e = D.make_engine(cfg, k)
+            e.ensure()
+            return e
+        except Exception:
+            continue
+    return None
+
+
+def summarise_best(rec: dict, engine, cfg: dict, template: str | None = None) -> dict:
+    """summarise_record, then the other online engine when the first could not write it (free limit, outage). If
+    neither can, the notes are marked pending: the app tries again every 30 min for 3 days (retry_pending)."""
+    try:
+        n = summarise_record(rec, engine, cfg, template)
+    except Exception as e:
+        D.log(f"meeting summary failed: {e!r}")
+        n = {"title": "", "summary": [], "decisions": [], "actions": rule_actions(rec), "how": "rules",
+             "error": piece_error(e)}
+    kind = engine_kind(engine)
+    if n.get("how") == "rules" and n.get("error") and kind in ("groq", "cloud"):
+        other = other_online(cfg, kind)
+        if other is not None:
+            D.log(f"meeting summary: {engine.desc} failed ({n['error']}); trying {other.desc}")
+            try:
+                n2 = summarise_record(rec, other, cfg, template)
+            except Exception as e:
+                n2 = {"how": "rules", "error": piece_error(e)}
+            if n2.get("how") == "model":
+                return {**n2, "fallback": other.desc}
+        n["pending"] = True
+    return n
+
+
+def redo(mid: str, cfg: dict, engine, retry: bool = True, summarise: bool = True, template: str | None = None) -> dict:
     """A saved meeting: send its kept pieces again (Try again) and/or write the notes again (Summarise online)."""
     rec = load(mid)
     if not rec or rec.get("status") != "done":
@@ -731,17 +1029,40 @@ def redo(mid: str, cfg: dict, engine, retry: bool = True, summarise: bool = True
     if summarise:
         if kind in ("groq", "cloud") and rec.get("kind") == "local":
             rec["summary_online"] = True  # the person asked: only the transcript TEXT went out
-        rec["notes"] = summarise_record(rec, engine, cfg)
+        if template in TEMPLATES:
+            rec["template"] = template
+        rec["notes"] = summarise_best(rec, engine, cfg, rec.get("template"))
+    fresh = load(mid)  # the summary can take minutes: keep what was edited meanwhile
+    if not fresh or fresh.get("status") != "done":
+        return rec  # deleted or resumed meanwhile: leave it alone
+    for k in ("my_notes", "them", "title", "title_edited"):
+        if k in fresh:
+            rec[k] = fresh[k]
+    if fresh.get("lines_edited") and not (retry and rec.get("failed") != fresh.get("failed")):
+        rec["lines"], rec["lines_edited"] = fresh["lines"], True
+    if summarise:
+        old = {a.get("what"): a.get("done") for a in (fresh.get("notes") or {}).get("actions") or []}
+        for a in rec["notes"].get("actions") or []:  # a ticked action stays ticked when its words come back the same
+            if old.get(a.get("what")):
+                a["done"] = True
         if not rec.get("title_edited"):
             rec["title"] = rec["notes"].get("title") or rec.get("title") or default_title(rec)
     save(rec)
     return rec
 
 
-def edit(mid: str, title: str | None = None, them: str | None = None) -> dict:
+def edit(mid: str, title: str | None = None, them: str | None = None, my_notes: str | None = None,
+         action: int | None = None, done: bool | None = None) -> dict:
     rec = load(mid)
     if not rec:
         raise ValueError("that meeting is not there any more")
+    if my_notes is not None:
+        rec["my_notes"] = str(my_notes)[:MY_NOTES_MAX]
+    if action is not None:
+        acts = (rec.get("notes") or {}).get("actions") or []
+        if not (isinstance(action, int) and 0 <= action < len(acts)):
+            raise ValueError("that action item is not there any more")
+        acts[action]["done"] = bool(done)
     if title is not None:
         t = " ".join(str(title).split())[:80]
         if not t:
@@ -756,12 +1077,81 @@ def edit(mid: str, title: str | None = None, them: str | None = None) -> dict:
     return rec
 
 
+def edit_line(mid: str, t: float, who: str, text: str | None = None, delete: bool = False) -> dict:
+    """Fix the words of one transcript line, or take it out. The line is found by its time and side."""
+    rec = load(mid)
+    if not rec or rec.get("status") != "done":
+        raise ValueError("that meeting is not saved yet")
+    lines = rec.get("lines") or []
+    for i, x in enumerate(lines):
+        if x.get("who") == who and abs(float(x.get("t", -1)) - float(t)) < 0.01:
+            if delete:
+                lines.pop(i)
+            else:
+                new = " ".join(str(text or "").split())[:4000]
+                if not new:
+                    raise ValueError("a line cannot be empty: delete it instead")
+                x["text"], x["edited"] = new, True
+            rec["lines_edited"] = True
+            save(rec)
+            return rec
+    raise ValueError("that line is not there any more")
+
+
+def delete(mid: str) -> None:
+    """A meeting goes for good: its notes file, any kept audio, and its Notes row."""
+    p = meeting_path(mid)
+    if not os.path.isfile(p):
+        raise ValueError("that meeting is not there any more")
+    os.remove(p)
+    shutil.rmtree(os.path.join(MEET_DIR, mid), ignore_errors=True)
+    D.history_forget(lambda i, e: e.get("kind") == "meeting" and e.get("meeting_id") == mid)
+    D.log(f"meeting {mid} deleted")
+
+
+def retry_pending(cfg: dict, engine, days: float = 3.0) -> list[dict]:
+    """Saved meetings whose summary could not be written (no internet, free limit): try again. Returns the ones that
+    now have notes. Meetings older than `days` are left alone (the page still has Write the summary again)."""
+    done = []
+    if not os.path.isdir(MEET_DIR):
+        return done
+    cutoff = time.time() - days * 86400
+    eng = engine if engine_kind(engine) in ("groq", "cloud") else online_engine(cfg)
+    if eng is None:
+        return done
+    for name in sorted(os.listdir(MEET_DIR)):
+        if not name.endswith(".json"):
+            continue
+        rec = load(name[:-5])
+        n = (rec or {}).get("notes") or {}
+        if not rec or rec.get("status") != "done" or not n.get("pending"):
+            continue
+        try:
+            if dt.datetime.fromisoformat(rec["started"]).timestamp() < cutoff:
+                continue  # older than `days`: the page's button still works
+        except (KeyError, ValueError, TypeError):
+            continue
+        if rec.get("kind") == "local" and not rec.get("summary_online"):
+            continue  # heard on this PC: its text goes out only after the person's click
+        try:
+            rec = redo(rec["id"], cfg, eng, retry=False, summarise=True)
+        except Exception as e:
+            D.log(f"meeting {name[:-5]}: pending summary failed again: {e}")
+            continue
+        if (rec.get("notes") or {}).get("how") == "model":
+            D.log(f"meeting {rec['id']}: pending summary written")
+            done.append(rec)
+    return done
+
+
 # ---------------------------------------------------------------- Notes row
 
 def notes_text(rec: dict) -> str:
     n = rec.get("notes") or {}
     out = [rec.get("title") or default_title(rec)]
     out += n.get("summary") or []
+    for tp in n.get("topics") or []:
+        out += [tp["name"] + ": " + " ".join(tp.get("points") or [])]
     for a in n.get("actions") or []:
         out.append("- " + " ".join(x for x in (a.get("who", "") + ":" if a.get("who") else "", a["what"],
                                               f"({a['when']})" if a.get("when") else "") if x))

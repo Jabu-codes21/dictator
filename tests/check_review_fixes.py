@@ -432,8 +432,17 @@ started = []
 
 
 class StubMeeting:
-    def __init__(self, cfg, engine, app_name="", on_auto_stop=None, on_note=None):
+    def __init__(self, cfg, engine, app_name="", on_auto_stop=None, on_note=None, **kw):
         self.app_name, self.state, self.id = app_name, "off", "20261201-1014-abcd"
+        self.stop_at, self.stop_reason, self.soon = 0.0, "", []
+
+    def stop_soon(self, reason, secs=None):  # 1.5.0: an automatic stop shows a Keep going card first
+        if not self.stop_at:
+            self.stop_at, self.stop_reason = 1.0, reason
+            self.soon.append(reason)
+
+    def keep_going(self, auto=False):
+        self.stop_at, self.stop_reason = 0.0, ""
 
     def start(self):
         self.state = "on"
@@ -495,17 +504,15 @@ def fast_sleep2(s):
 D.time.sleep = fast_sleep2
 t.start()
 t.join(10)
-check("11: 150 s on another tab while Chrome holds the mic: notes keep going", stops == [], stops)
+check("11: 150 s on another tab while Chrome holds the mic: notes keep going", stops == [] and started[-1].soon == [],
+      f"{stops} {started[-1].soon}")
 M.mic_in_use = lambda: {"pythonw.exe"}  # the call ended: Chrome let go of the mic
 me.quit_requested, ticks[0] = False, 0
 t = threading.Thread(target=watch_run, daemon=True)
 t.start()
 t.join(10)
-for _ in range(50):
-    if stops:
-        break
-    real_sleep(0.02)
-check("11: when Chrome lets go of the mic the notes stop (30 s later)", stops[:1] == ["call ended"], stops)
+check("11: when Chrome lets go of the mic, a 25 s 'Keep going' card comes, then the stop (meeting.py's cutter)",
+      started[-1].soon[:1] == ["call ended"] and stops == [], f"{started[-1].soon} {stops}")
 D.time.sleep, D.time.time = real_sleep, real_time
 M.mic_in_use, M.window_titles, M.Meeting = real_in_use, real_titles, real_meeting
 

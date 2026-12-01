@@ -13,6 +13,49 @@
 4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
    If `requirements.txt` changed, they run `install.cmd` once.
 
+## 1.5.0 (1 Dec 2026)
+Meeting notes, a bigger step: hear both sides whatever the devices do, a live page worth watching, your own notes,
+better summaries, and nothing stops behind your back.
+- Both sides on any device. "Them" is now every active speaker, headset or monitor at once, not only the Windows
+  default, so a call app set to its own speaker is still heard (the loudest device per 20 ms, so the same sound on
+  two devices is not doubled). Devices are listed again every 2 s: one plugged in mid-call joins, one pulled out leaves.
+- The mic comes back. A mic that sends nothing for 2 s (unplugged, a Bluetooth headset that switched, a dock) is opened
+  again, the chosen one or else the Windows default; the gap is filled with silence so You lines keep their real
+  time. The bar says so.
+- One side silent: after 90 s, if you talk and nothing comes from the speakers, the bar says "Not hearing the other
+  side. Check the speaker in the call app"; if the other side talks and the mic sends pure silence, it says so too.
+  Both stay on the live page.
+- The live page: a sound meter for You and for Them with "talking" / "quiet 20 s", refreshed every second; lines land
+  about 5-10 s after they are said (pieces of 4-15 s on your own Cloudflare and on this PC; Groq keeps 10-30 s
+  because it bills every clip as 10 s); new lines are added at the end, so a selection or your scroll position stays.
+- My notes: a box on the live page (and on any saved meeting). Type points as they come up; they are saved as you type
+  and the summary covers every one, in your words. They are in Copy all and Save .md.
+- Better summaries: a one- or two-line TL;DR, topics in the order they came up (more topics for longer calls), next
+  steps grouped by person with tick boxes that are saved, decisions, and open questions. Notes styles: Auto, 1:1,
+  Sales or parent call, Stand-up, Interview, or your own instructions (Settings > Meeting notes). "Write again as"
+  on a meeting's page rewrites it in another style; ticked steps stay ticked.
+- The summary never just gives up. If your engine cannot write it (no internet, free limit), your other online engine
+  (Groq or your own Cloudflare, if set up) writes it; if neither can, it is marked pending and Dictator tries again by
+  itself every 30 minutes for 3 days, and the bar says when it is written.
+- Nothing stops silently. Silence, the time limit, or the call app letting go of the mic now shows "Notes stop in 30 s"
+  on the bar and the live page, with Keep going (past the time limit: 30 more minutes each time). Talk again during
+  the silence countdown and it goes away by itself; re-join the call and it goes away too.
+- Resume: a saved meeting has Resume, which carries on in the same notes (lines keep their clock times, your notes and
+  title stay, the summary is written again at Stop).
+- Edit and delete: fix the words of a transcript line or take it out (hover a line), and delete a whole meeting (its
+  notes, transcript, kept audio and Notes row) with Delete on its page.
+- Settings > Meeting notes: "Open the notes page when notes start" (on by default), and the notes style.
+- Checked: all offline checks pass (25+ new meeting checks). A quiet tone played on each of three outputs (HDMI
+  monitor, laptop speakers, headphones = the default) is heard on all three. Stress run, 1 Dec 23:12-23:37 IST, a
+  made-up call played through the speakers: 8 min on own Cloudflare with the real mic: 95 % of the words, lines on
+  the page a median 4.3 s after they are said (max 16 s; 10-35 s before), notes with a TL;DR, 4 topics, 5 next
+  steps, 2 decisions, 2 open questions, 10 s from Stop; Cloudflare failing mid-call: 93 %, this PC took over, notes
+  written; no internet: 92 %, saved, rule-picked steps, summary marked pending; 6 min on this PC only: 94 %, at most
+  0.37x real time; silence: the "Notes stop" card 32 s after the talk, the stop when it ran out, none while failing
+  speech went on; 10 quick start/stop cycles: clean.
+- Not checked: a real Google Meet call, a real mic pulled out mid-call (only with a stand-in mic), and the bar card
+  docked on a side edge. Still open: the echo filter misses garbled echoes of the speakers on laptop speakers.
+
 ## 1.4.5 (1 Dec 2026)
 - Dictator is in the Start menu. A copy started with `dictator.cmd` (never `install.cmd`) had no Start-menu entry, so
   it could not be opened from Start. On its first run it now adds "Dictator" to the Start menu once (if you delete it,

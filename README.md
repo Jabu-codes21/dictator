@@ -82,18 +82,25 @@ you sign in (HKCU Run key), data folder. Closing the window leaves Dictator runn
 
 ## Meeting notes
 
-Both sides of a call, with no bot joining: "You" is your microphone, "Them" is what your speakers or headset play
-(`loopback.py`, Windows WASAPI loopback, read-only). Each side is cut at pauses into 10-30 s pieces; silent pieces are
-skipped; the rest are transcribed while the call runs on the engine you picked (own Groq; own Cloudflare with Whisper
-turbo, ~47 neurons a minute; or Parakeet on this PC). At Stop, a "You" line that only repeats the other side (speaker
-echo) is dropped, and one clean-up-model call writes the title, summary, decisions and action items (Groq's free plan
-allows 8,000 tokens a minute, so a long call goes in parts). Saved in `%APPDATA%\dictator\meetings\<id>.json` and as
-a row on the Meetings page (its own place in the sidebar, apart from Notes), with a page per meeting.
+Both sides of a call, with no bot joining: "You" is your microphone (opened again by itself if it is unplugged or
+switches), "Them" is what every active speaker, headset or monitor plays (`loopback.py`, Windows WASAPI loopback,
+read-only), so a call app set to its own speaker is heard too. Each side is cut at pauses into pieces (4-15 s on your
+own Cloudflare and on Parakeet, 10-30 s on Groq, which bills 10 s a clip); silent pieces are skipped; the rest are
+transcribed while the call runs on the engine you picked (own Groq; own Cloudflare with Whisper turbo, ~47 neurons a
+minute; or Parakeet on this PC). Starting notes opens the live page: a sound meter for each side, the lines about
+5-10 s after they are said, and a box for your own notes, which the summary covers in your words. If one side stays
+silent while the other talks, the bar says so. At Stop, a "You" line that only repeats the other side (speaker echo)
+is dropped, and one clean-up-model call writes the title, a TL;DR, topics, decisions, next steps by person and open
+questions, in the notes style you pick (Auto, 1:1, Sales or parent call, Stand-up, Interview, or your own words);
+"Write again as" changes it later. If that call fails, your other online engine tries, then Dictator tries again every
+30 minutes. Saved in `%APPDATA%\dictator\meetings\<id>.json` and as a row on the Meetings page, with a page per
+meeting where lines can be fixed or deleted, next steps ticked, the meeting resumed or deleted.
 
 When Zoom, Teams, Webex, Slack, WhatsApp, Discord, or a browser tab titled Meet / Zoom / Teams starts using the mic
-(Windows' privacy record, read every 3 s), the bar asks "take notes?". It never starts on its own; notes started that
-way stop 30 s after the call ends, or after 15 minutes of silence, or 3 hours. Tell the people on the call that you are
-taking notes: in some places everyone has to agree first. Headphones give the cleanest You / Them split.
+(Windows' privacy record, read every 3 s), the bar asks "take notes?". It never starts on its own. Notes started that
+way stop when the call ends, after 15 minutes of silence, or after 3 hours, and always with a "Notes stop in 30 s"
+card first that has Keep going. Tell the people on the call that you are taking notes: in some places everyone has to
+agree first. Headphones give the cleanest You / Them split.
 
 Privacy: on Parakeet nothing leaves the PC. On an online engine, each piece of audio is sent to your own account,
 answered and forgotten (the Worker stores nothing), and the transcript text once for the summary. Pieces that could

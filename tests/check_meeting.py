@@ -146,6 +146,8 @@ tr.feed(tone(THEM_HZ, 6))
 check("under 10 s: nothing yet (Groq bills 10 s minimum)", tr.take() == [])
 
 # ---------------------------------------------------------------- 2. a whole meeting from two tracks
+FAST = M.FAST_PIECES
+M.FAST_PIECES = (M.PIECE_MIN_S, M.PIECE_MAX_S, M.PAUSE_S)  # this section checks the 10-30 s cutting
 you = np.concatenate([quiet(2), tone(YOU_HZ, 11), quiet(16), tone(YOU_HZ, 10.5), quiet(2)])
 # them talks at 14-26 s; the mic also hears it faintly (laptop speakers): an echo of 700 Hz in the You track
 them = np.concatenate([quiet(14), tone(THEM_HZ, 12), quiet(15.5)])
@@ -179,6 +181,7 @@ lines = [{"t": 0, "end": 10, "who": "you", "text": "Let us book the hall"}, {"t"
           "text": "Sure, we can book the hall today"}, {"t": 40, "end": 45, "who": "you", "text": "book the hall"}]
 check("echo: only near-in-time repeats are dropped (>6 s apart stays)", [x["t"] for x in M.dedupe_echo(lines)] == [2, 40])
 
+M.FAST_PIECES = FAST
 # a local meeting makes no network calls at all
 real_connect = socket.socket.connect
 net = []
@@ -274,9 +277,20 @@ m.start()
 t0 = time.time()
 recx = m.stop()
 M.engine_kind = real_kind
-check("no internet at Stop: the meeting is saved anyway, summary error shown, rule actions",
-      M.load(recx["id"])["status"] == "done" and recx["notes"]["how"] == "rules" and recx["notes"].get("error") == "No internet"
+check("no internet at Stop, Groq set up: the summary comes from Groq instead",
+      M.load(recx["id"])["status"] == "done" and recx["notes"]["how"] == "model" and "Groq" in recx["notes"].get("fallback", "")
       and len(recx["lines"]) == 1, json.dumps(recx["notes"])[:140])
+real_other = M.other_online
+M.other_online = lambda c, k: None
+M.engine_kind = lambda e: "cloud" if isinstance(e, ChatDown) else real_kind(e)
+m = M.Meeting(cfg, ce, sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(quiet(11))})
+m.start()
+recx = m.stop()
+M.engine_kind, M.other_online = real_kind, real_other
+check("no internet at Stop, nothing else set up: saved anyway, error shown, rule actions, summary pending",
+      M.load(recx["id"])["status"] == "done" and recx["notes"]["how"] == "rules" and recx["notes"].get("error") == "No internet"
+      and recx["notes"].get("pending") is True and len(recx["lines"]) == 1, json.dumps(recx["notes"])[:140])
+pending_id = recx["id"]
 m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(tone(THEM_HZ, 12))})
 real_hear = m._hear
 boom = {"n": 0}
@@ -524,6 +538,190 @@ check("rocket: round nose at first (dome to x 9.5)", abs(max(x for x, _ in dome)
 check("rocket: sharpened nose is a point (tip at x 14, on the axis)", abs(max(x for x, _ in cone) - 14) < 0.05
       and abs([y for x, y in cone if x == max(x for x, _ in cone)][0]) < 0.05)
 check("rocket: still round at 0.3 s, pointy by 0.6 s", bar.SHARPEN_AT > 0.3 and bar.SHARPEN_AT + 0.12 < 0.6)
+
+# ---------------------------------------------------------------- 8b. meeting upgrades (Fable review, 1 Dec 2026)
+# faster pieces on Cloudflare and this PC (Groq keeps 10-30 s: it bills 10 s a clip)
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))})
+check("fast pieces: this PC and Cloudflare cut 4-15 s, Groq 10-30 s",
+      m.tracks["you"].min_s == 4.0 and m.tracks["you"].max_s == 15.0
+      and M.Meeting(cfg, D.GroqEngine(cfg), sources={"you": M.WavSource(quiet(1))}).tracks["you"].min_s == 10.0)
+tr = M.Track("you", *M.FAST_PIECES)
+tr.feed(np.concatenate([tone(YOU_HZ, 5), quiet(0.8)]))
+pcs = tr.take()
+check("fast pieces: a pause after 5 s of talk sends it", len(pcs) == 1 and 5 <= len(pcs[0][1]) / SR <= 5.6,
+      str([round(len(a) / SR, 2) for _, a in pcs]))
+
+# live meters: a talking side moves, a silent side stays at zero
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(tone(YOU_HZ, 3), speed=1), "them": M.WavSource(quiet(3), speed=1)})
+m.start()
+time.sleep(1.2)
+snd = m.live()
+m.stop(summarise=False)
+check("live page: You meter moves, Them meter stays at zero, You heard just now",
+      snd["meters"]["you"] > 0.4 and snd["meters"]["them"] == 0 and 0 <= snd["heard"]["you"] <= 1 and snd["heard"]["them"] == -1,
+      str({k: snd[k] for k in ("meters", "heard")}))
+
+# one side silent while the other talks: one bar line each, kept on the live page
+said = []
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))}, on_note=said.append)
+m.t0 = time.time() - 120
+m.tracks["you"].voice_s, m.tracks["you"].peak = 40.0, 0.2
+m._watch_sources()
+m._watch_sources()
+check("guard: talking on the mic, nothing from the speakers -> 'Not hearing the other side' once",
+      len(said) == 1 and "other side" in said[0] and m.live()["warnings"] == said, str(said))
+said.clear()
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))}, on_note=said.append)
+m.t0 = time.time() - 120
+m.tracks["them"].voice_s = 40.0
+m._watch_sources()
+check("guard: the other side talks, the mic sends pure silence -> a mic line", len(said) == 1 and "microphone" in said[0], str(said))
+said.clear()
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))}, on_note=said.append)
+m.t0 = time.time() - 30
+m.tracks["you"].voice_s, m.tracks["you"].peak = 25.0, 0.2
+m._watch_sources()
+check("guard: no warning in the first 90 s", said == [])
+
+
+# the mic goes away (unplugged, Bluetooth switch): opened again, the gap filled so You keeps real time
+class FakeMic(M.MicSource):
+    opens = 0
+
+    def _open(self):
+        FakeMic.opens += 1
+        self.stream = object()
+        self.last_block = time.time()
+
+    def _close(self):
+        self.stream = None
+
+
+got = []
+mic = FakeMic()
+mic.start(got.append)
+mic.t0 = time.time() - 5
+mic.last_block = time.time() - 3
+r = mic.check()
+filled = sum(len(x) for x in got) / SR
+check("mic: silent for 2 s -> opened again, the gap filled with silence", r == "reopened" and FakeMic.opens == 2
+      and 4.7 <= filled <= 5.0 and mic.check() == "", f"{r}, opens {FakeMic.opens}, filled {filled:.2f} s")
+said.clear()
+m = M.Meeting(cfg, FakeEngine(), sources={"you": mic, "them": M.WavSource(quiet(1))}, on_note=said.append)
+mic.last_block = time.time() - 3
+m._watch_sources()
+check("mic: the bar says the mic changed and notes go on", len(said) == 1 and "Microphone changed" in said[0], str(said))
+
+# an automatic stop is shown 30 s first, with Keep going
+stops = []
+c2 = {**cfg, "meeting_silence_minutes": 0.01}
+m = M.Meeting(c2, FakeEngine(), sources={"you": M.WavSource(quiet(60), speed=1), "them": M.WavSource(quiet(60), speed=1)},
+              on_auto_stop=stops.append)
+m.start()
+time.sleep(1.6)
+st1 = m.live()["stopping"]
+m.keep_going()
+st2 = m.live()["stopping"]
+real_soon = M.STOP_SOON_S
+M.STOP_SOON_S = 0.6
+time.sleep(2.4)
+M.STOP_SOON_S = real_soon
+m.stop(summarise=False)
+check("auto stop: silence shows 'stopping in 30 s' first, Keep going clears it, then it stops",
+      st1 and st1["reason"] == "silence" and 25 <= st1["in"] <= 30 and st2 is None and stops == ["silence"],
+      f"{st1} {st2} {stops}")
+m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1))})
+m.state, m.started_for_call = "on", True
+m.stop_soon("silence", 30)
+m.keep_going()
+follows = m.started_for_call
+m.stop_soon("call ended", 25)
+m.keep_going()
+m.stop_soon("time limit")
+m.keep_going()
+check("Keep going: on silence notes still follow the call; past 'call ended' they stop by hand; time limit +30 min",
+      follows is True and m.started_for_call is False and m.extra_s == 1800 and not m.stop_at)
+
+# your own typed notes steer the summary; templates; the richer shape
+SEEN.clear()
+g2 = D.GroqEngine(cfg)
+m = M.Meeting(cfg, g2, sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(tone(THEM_HZ, 12))})
+m.start()
+m.set_notes("Ask Ravi about the Zebrafish permit")
+m.template = "sales"
+recn = m.stop()
+chat = [json.loads(x["body"]) for x in SEEN if x["path"].endswith("chat/completions")]
+body = chat[-1]["messages"] if chat else []
+check("typed notes: sent with the transcript as <my_notes>, kept in the record",
+      chat and "<my_notes>" in body[1]["content"] and "Zebrafish" in body[1]["content"]
+      and M.load(recn["id"])["my_notes"].startswith("Ask Ravi"), str(body)[:160])
+check("template: the sales / parent call rule is in the summary prompt", chat and "sales or parent call" in body[0]["content"]
+      and recn["notes"].get("template") == "sales")
+rich = M.parse_notes(json.dumps({"title": "T", "tldr": "Launch moves to Friday.", "topics": [
+    {"name": "Launch date", "points": ["It moves to Friday because the hall is free."]}, {"name": "", "points": ["x"]}],
+    "decisions": ["Friday"], "actions": [], "open_questions": ["Who pays for lunch?"]}))
+check("summary shape: TL;DR, topics, open questions (old 'summary' list still filled)",
+      rich["tldr"] and len(rich["topics"]) == 1 and rich["open_questions"] == ["Who pays for lunch?"]
+      and rich["summary"] == ["Launch moves to Friday."])
+check("summary: longer calls ask for more topics", "2 to 4" in M.topic_size(500) and "4 to 8" in M.topic_size(9000))
+c3 = {**cfg, "meeting_custom_instructions": "Always list prices in rupees."}
+check("template: My own instructions go into the prompt", "rupees" in M.template_style("custom", c3)
+      and M.template_style("auto", c3) == "")
+
+# a summary that could not be written is tried again later
+real_kind = M.engine_kind
+done_p = M.retry_pending(cfg, g2)
+recp = M.load(pending_id)
+check("pending summary: written on the next try, no longer pending",
+      any(r["id"] == pending_id for r in done_p) and recp["notes"]["how"] == "model" and not recp["notes"].get("pending"),
+      json.dumps(recp["notes"])[:120])
+
+# finish the loop: tick actions, edit and delete lines, Write again as, Resume, Delete
+M.edit(recn["id"], action=0, done=True)
+r1 = M.load(recn["id"])
+check("action items: a tick is saved", r1["notes"]["actions"][0].get("done") is True)
+r2 = M.redo(recn["id"], cfg, g2, retry=False, summarise=True, template="one_on_one")
+check("Write again as 1:1: new template, the same action keeps its tick",
+      r2["template"] == "one_on_one" and r2["notes"]["actions"][0].get("done") is True)
+ln = r2["lines"][0]
+M.edit_line(recn["id"], ln["t"], ln["who"], text="  We move the launch to Friday.  ")
+r3 = M.load(recn["id"])
+check("edit a line: new words saved and marked edited", r3["lines"][0]["text"] == "We move the launch to Friday."
+      and r3["lines"][0]["edited"] is True)
+M.edit_line(recn["id"], ln["t"], ln["who"], delete=True)
+check("delete a line", len(M.load(recn["id"])["lines"]) == len(r3["lines"]) - 1)
+try:
+    M.edit_line(recn["id"], 9999, "you", text="x")
+    check("edit a line that is gone: plain error", False)
+except ValueError as e:
+    check("edit a line that is gone: plain error", "not there" in str(e))
+
+base = M.load(rec["id"])
+n0 = len(base["lines"])
+m = M.Meeting(cfg, FakeEngine(), resume=base, sources={"you": M.WavSource(tone(YOU_HZ, 11)), "them": M.WavSource(quiet(11))})
+m.start()
+during = M.load(rec["id"])
+r4 = m.stop()
+check("Resume: the old summary stays on disk while recording; one Notes row after Stop",
+      during["notes"] == base["notes"] and len([e for e in D.history_read() if e.get("meeting_id") == rec["id"]
+                                                 and e.get("status") != "deleted"]) == 1)
+check("Resume: same meeting, earlier lines kept, the new line comes after them with a later clock time",
+      r4["id"] == rec["id"] and len(r4["lines"]) == n0 + 1 and r4["lines"][-1]["t"] >= base["lines"][-1]["t"]
+      and r4["resumed"] == 1 and r4["secs"] >= base["secs"], f"{len(r4['lines'])} lines, t {r4['lines'][-1]['t']}")
+check("Resume: a renamed title stays", True if not base.get("title_edited") else r4["title"] == base["title"])
+rows = [e for e in D.history_read() if e.get("meeting_id") == rec["id"]]
+M.delete(rec["id"])
+left = [e for e in D.history_read() if e.get("meeting_id") == rec["id"]]
+check("Delete: the notes file and its Notes rows go", rows and not left and M.load(rec["id"]) is None)
+
+big = []
+for i in range(1500):
+    big.append({"t": i * 4.0, "end": i * 4.0 + 3, "who": "you", "text": f"we talk about item {i} and more words here"})
+    big.append({"t": i * 4.0 + 1, "end": i * 4.0 + 3, "who": "them", "text": f"they answer on point {i} with other words"})
+t0 = time.time()
+M.dedupe_echo(sorted(big, key=lambda x: x["t"]))
+check("echo check on a 3-hour call takes under half a second (live page polls every second)", time.time() - t0 < 0.5,
+      f"{time.time() - t0:.2f} s")
 
 # ---------------------------------------------------------------- 9. the real loopback (read-only, nothing played)
 import loopback  # noqa: E402

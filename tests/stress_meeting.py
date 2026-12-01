@@ -167,11 +167,21 @@ def run(name: str, call: dict, real_mic=False, fail_stt=None, fail_chat=False, c
     m.start()
     qmax, lag = [0], []
     done = threading.Event()
+    seen = set()
+    meters = {"you": 0.0, "them": 0.0}
 
     def watch():
         while not done.is_set():
             qmax[0] = max(qmax[0], m.q.qsize())
-            time.sleep(0.5)
+            now = time.time()
+            with m.lock:
+                new = [x for x in m.lines if (x["who"], x["t"]) not in seen]
+            for x in new:  # how long after its words ended does a line show on the live page
+                seen.add((x["who"], x["t"]))
+                lag.append(now - (m.t0 + x["end"]))
+            for w, v in m.sound()["meters"].items():
+                meters[w] = max(meters[w], v)
+            time.sleep(0.25)
     threading.Thread(target=watch, daemon=True).start()
     time.sleep(1.0)
     probe.t_play = time.time()
@@ -193,19 +203,26 @@ def run(name: str, call: dict, real_mic=False, fail_stt=None, fail_chat=False, c
            "injected_failures": len(probe.errors), "bar_notes": notes, "auto_stops": stops,
            "notes_how": n.get("how"), "title": rec.get("title"), "actions": len(n.get("actions") or []),
            "decisions": len(n.get("decisions") or []), "notes_error": n.get("error"),
-           "threads_left": threading.active_count() - threads0, "errors": rec.get("errors", []) + m.errors}
+           "threads_left": threading.active_count() - threads0, "errors": rec.get("errors", []) + m.errors,
+           "line_lag_median_s": round(float(np.median(lag)), 1) if lag else None,
+           "line_lag_max_s": round(float(max(lag)), 1) if lag else None, "meter_max": meters,
+           "warnings": m.warnings, "tldr": bool(n.get("tldr")), "topics": len(n.get("topics") or []),
+           "open_questions": len(n.get("open_questions") or []), "pending": bool(n.get("pending")),
+           "fallback": n.get("fallback")}
     print(json.dumps(out, ensure_ascii=False))
     return out
 
 
 def run_silence() -> list[dict]:
-    """(a) 20 s of talk then silence: stops ~30 s after the talk. (b) 60 s of talk whose pieces all fail, no local
-    model: must NOT stop (before 1.4.4 a failed piece never counted as speech)."""
+    """(a) 20 s of talk then silence: a "stopping" card ~30 s after the talk, the stop 10 s later (card shortened from
+    30 s). (b) 60 s of talk whose pieces all fail, no local model: must NOT stop (before 1.4.4 a failed piece never
+    counted as speech)."""
     res = []
+    M.STOP_SOON_S = 10.0
     for label, fail, local_off, call_min in (("talk-then-quiet", None, False, 0.35), ("failing-talk", lambda t: True, True, 1.1)):
         call = make_call(call_min, 7 if label == "talk-then-quiet" else 8, os.path.join(TMP, f"silence-{label}.wav"))
-        if label == "talk-then-quiet":  # add 50 s of silence after the talk
-            a = np.concatenate([D._read_wav_16k(call["wav"]), np.zeros(50 * SR, np.float32)])
+        if label == "talk-then-quiet":  # add 60 s of silence after the talk
+            a = np.concatenate([D._read_wav_16k(call["wav"]), np.zeros(60 * SR, np.float32)])
             D.write_wav(call["wav"], a)
         stopped = threading.Event()
         cfg = {**CFG_REAL, "engine": "cloud", "meeting_silence_minutes": 0.5}
@@ -220,14 +237,24 @@ def run_silence() -> list[dict]:
         D.parakeet_on_disk = real_on_disk
         m.start()
         probe.t_play = time.time()
+        card = []
+
+        def watch_card(m=m, card=card, probe=probe):  # when the "Notes stop in N s" card first shows
+            while m.state == "on":
+                if m.stop_at and not card:
+                    card.append(round(time.time() - probe.t_play, 1))
+                time.sleep(0.25)
+        threading.Thread(target=watch_card, daemon=True).start()
         play(call["wav"])
         rec = m.stop(summarise=False)
-        speech_s = call["secs"]  # make_call's length = the talk; the 50 s of silence was added after it
-        ok = (bool(stops) and speech_s + 25 <= stops[0][0] <= speech_s + 45) if label == "talk-then-quiet" else not stops
-        out = {"case": f"silence/{label}", "speech_s": round(speech_s, 1), "auto_stops": stops, "ok": ok,
-               "failed": len(rec["failed"]), "lines": len(rec["lines"])}
+        speech_s = call["secs"]  # make_call's length = the talk; the 60 s of silence was added after it
+        ok = (bool(stops) and bool(card) and speech_s + 25 <= card[0] <= speech_s + 45
+              and 8 <= stops[0][0] - card[0] <= 12) if label == "talk-then-quiet" else not stops and not card
+        out = {"case": f"silence/{label}", "speech_s": round(speech_s, 1), "card_at": card[:1], "auto_stops": stops,
+               "ok": ok, "failed": len(rec["failed"]), "lines": len(rec["lines"])}
         print(json.dumps(out))
         res.append(out)
+    M.STOP_SOON_S = 30.0
     return res
 
 

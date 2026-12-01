@@ -61,6 +61,9 @@ SETTINGS = {  # key: (type, allowed values or None)
     "keep_audio_hours": (int, [1, 24, 72, 168]), "dictionary": (dict, None), "snippets": (dict, None),
     "tones": (dict, None), "learn_words": (bool, None), "meeting_detect": (bool, None),
     "mic_warm_seconds": (int, [0, 20, 60]), "save_history": (bool, None), "history_keep_days": (int, [0, 1, 7, 30]),
+    "meeting_open_window": (bool, None),
+    "meeting_template": (str, ["auto", "one_on_one", "sales", "standup", "interview", "custom"]),
+    "meeting_custom_instructions": (str, None),
 }
 FLAGS_PATH = os.path.join(D.APP_DIR, "flags.json")  # flagged dictations: {history ts: {...}}; history stays append-only
 FLAG_DIR = os.path.join(D.REC_DIR, "flagged")       # flagged recordings are copied here and kept (prune skips folders)
@@ -393,15 +396,17 @@ def meeting_live(app) -> dict | None:
     m = getattr(app, "meeting", None)
     if m is None or (m.state != "on" and not getattr(app, "meeting_busy", False)):
         return None
-    return {"id": m.id, "secs": round(m.elapsed()), "app": m.app_name, "busy": bool(getattr(app, "meeting_busy", False)),
-            "lines": len(m.lines), "engine": m.engine.desc}
+    st = m.stop_at
+    return {"id": m.id, "secs": round(m.prev_secs + m.elapsed()), "app": m.app_name,
+            "busy": bool(getattr(app, "meeting_busy", False)), "lines": len(m.lines), "engine": m.engine.desc,
+            "stopping": max(0, round(st - time.time())) if st else None}
 
 
 def meeting_data(app, mid: str) -> dict:
     import meeting as M
     m = getattr(app, "meeting", None)
     if m is not None and m.id == mid and m.state in ("on", "finishing"):
-        rec = {**m._record("recording"), "live": True, "finishing": m.state == "finishing"}
+        rec = {**m._record("recording"), "live": True, "finishing": m.state == "finishing", **m.sound()}
     else:
         rec = M.load(mid)
         if not rec:
@@ -413,7 +418,14 @@ def meeting_data(app, mid: str) -> dict:
     t = to_ist(rec.get("started", ""))
     out["when"] = t.strftime("%a %d %b %Y, %H:%M IST")
     out["cost"] = M.cost_line(rec)
+    out["templates"] = [[k, v[0]] for k, v in M.TEMPLATES.items()]
+    out["template"] = rec.get("template") or app.cfg.get("meeting_template", "auto")
+    if rec.get("live"):  # polled every second while the call runs: the heavy parts only once it is saved
+        out["can_online"], out["md"] = False, ""
+        return out
     out["can_online"] = rec.get("kind") == "local" and M.online_engine(app.cfg) is not None
+    out["can_resume"] = rec.get("status") == "done" and not getattr(app, "meeting_busy", False) and not (
+        m is not None and m.state == "on")
     out["transcript"] = M.transcript_text(rec)
     out["md"] = meeting_md(rec)
     return out
@@ -426,16 +438,25 @@ def meeting_md(rec: dict) -> str:
     out = [f"# {rec.get('title') or M.default_title(rec)}", "",
            f"{t.strftime('%d %b %Y, %H:%M IST')} · {round((rec.get('secs') or 0) / 60)} min"
            + (f" · {rec['app']}" if rec.get("app") else ""), ""]
-    if n.get("summary"):
+    if (rec.get("my_notes") or "").strip():
+        out += ["## My notes", "", rec["my_notes"].strip(), ""]
+    if n.get("topics"):
+        if n.get("tldr"):
+            out += ["## TL;DR", "", n["tldr"], ""]
+        for tp in n["topics"]:
+            out += [f"## {tp['name']}", ""] + [f"- {x}" for x in tp.get("points") or []] + [""]
+    elif n.get("summary"):
         out += ["## Summary", ""] + [f"- {x}" for x in n["summary"]] + [""]
     if n.get("decisions"):
         out += ["## Decisions", ""] + [f"- {x}" for x in n["decisions"]] + [""]
     if n.get("actions"):
-        out += ["## Action items", ""]
+        out += ["## Next steps", ""]
         for a in n["actions"]:
-            out.append("- [ ] " + (f"**{a['who']}**: " if a.get("who") else "") + a["what"]
+            out.append(("- [x] " if a.get("done") else "- [ ] ") + (f"**{a['who']}**: " if a.get("who") else "") + a["what"]
                        + (f" ({a['when']})" if a.get("when") else ""))
         out.append("")
+    if n.get("open_questions"):
+        out += ["## Open questions", ""] + [f"- {x}" for x in n["open_questions"]] + [""]
     out += ["## Transcript", ""] + [ln for ln in M.transcript_text(rec).splitlines()]
     return "\n".join(out) + "\n"
 
@@ -643,6 +664,8 @@ def apply_setting(app, key: str, value):
         value = int(value)
     elif typ is str:
         value = str(value)
+        if key == "meeting_custom_instructions":
+            value = value.strip()[:1500]
     elif typ is list:
         value = check_vocabulary(value) if key == "vocabulary" else check_bindings(app, key, value)
     elif key == "snippets":
@@ -1084,6 +1107,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 import meeting as M
                 M.edit(str(body.get("id", "")), body.get("title"), body.get("them"))
                 return self._json({"ok": True})
+            if p == "/api/meeting/note":  # the person's own notes, typed during or after the call (autosaved)
+                import meeting as M
+                mid, text = str(body.get("id", "")), str(body.get("text", ""))
+                m = getattr(app, "meeting", None)
+                if m is not None and m.id == mid and m.state in ("on", "finishing"):
+                    m.set_notes(text)
+                else:
+                    M.edit(mid, my_notes=text)
+                return self._json({"ok": True})
+            if p == "/api/meeting/action":
+                import meeting as M
+                i = body.get("i")
+                M.edit(str(body.get("id", "")), action=i if isinstance(i, int) else -1, done=bool(body.get("done")))
+                return self._json({"ok": True})
+            if p == "/api/meeting/line":
+                import meeting as M
+                M.edit_line(str(body.get("id", "")), float(body.get("t", -1)), str(body.get("who", "")),
+                            body.get("text"), delete=body.get("delete") is True)
+                return self._json({"ok": True})
+            if p == "/api/meeting/delete":
+                import meeting as M
+                mid = str(body.get("id", ""))
+                m = getattr(app, "meeting", None)
+                if m is not None and m.id == mid and m.state in ("on", "finishing") or \
+                        mid in getattr(app, "meeting_jobs", set()):
+                    raise ValueError("stop the notes first")
+                M.delete(mid)
+                return self._json({"ok": True})
+            if p == "/api/meeting/resume":
+                err = app.meeting_start(resume_id=str(body.get("id", "")))
+                if err:
+                    raise ValueError(err)
+                return self._json({"ok": True, "id": app.meeting.id})
+            if p == "/api/meeting/keep":
+                if not app.meeting_keep_going():
+                    raise ValueError("the notes are not stopping")
+                return self._json({"ok": True})
             if p in ("/api/meeting/retry", "/api/meeting/summarise"):
                 import meeting as M
                 mid = str(body.get("id", ""))
@@ -1097,7 +1157,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     eng = app.engine if rec.get("kind") in ("groq", "cloud") else M.online_engine(app.cfg)
                     if eng is None or M.engine_kind(eng) not in ("groq", "cloud"):
                         raise ValueError("no online engine is set up (Setup: Groq or your own Cloudflare)")
-                    _meeting_job(app, M.redo, mid, app.cfg, eng, False, True)
+                    tpl = body.get("template")
+                    _meeting_job(app, M.redo, mid, app.cfg, eng, False, True, tpl if tpl in M.TEMPLATES else None)
                 return self._json({"ok": True})
             if p == "/api/open_data":
                 os.startfile(D.APP_DIR)

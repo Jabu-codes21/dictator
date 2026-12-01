@@ -97,7 +97,7 @@ threading.excepthook = lambda a: _write_crash(f"thread {getattr(a.thread, 'name'
 
 # ---------------------------------------------------------------- paths, config, logging
 
-VERSION = "1.4.5"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
+VERSION = "1.5.0"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
 APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
 REC_DIR = os.path.join(APP_DIR, "recordings")
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
@@ -166,6 +166,9 @@ DEFAULTS = {
     "meeting_silence_minutes": 15,   # ... or after this long with no speech on either side
     "meeting_keep_audio_hours": 24,
     "meeting_consent_seen": False,   # the one-time "tell the people on the call" notice was shown
+    "meeting_open_window": True,     # starting notes opens the live notes page
+    "meeting_template": "auto",      # auto | one_on_one | sales | standup | interview | custom (the summary's shape)
+    "meeting_custom_instructions": "",  # the "My own" template: what the notes should cover
 }
 
 
@@ -2329,21 +2332,30 @@ class App:
         m = self.meeting
         return bool(m and m.state == "on")
 
-    def meeting_start(self, app_name: str = "") -> str:
-        """Start notes of both sides of the call. Returns "" or what went wrong (also shown on the bar)."""
+    def meeting_start(self, app_name: str = "", resume_id: str = "") -> str:
+        """Start notes of both sides of the call (or carry on a saved meeting: resume_id). Returns "" or what went
+        wrong (also shown on the bar)."""
         import meeting as M
         with self.meeting_lock:
             if self.meeting_on():
                 return "notes are already on"
             if self.meeting_busy:
                 return "still writing the last notes"
+            resume = None
+            if resume_id:
+                if resume_id in getattr(self, "meeting_jobs", set()):
+                    return "still working on that meeting"
+                resume = M.load(resume_id)
+                if not resume or resume.get("status") != "done":
+                    return "that meeting is not saved yet"
             self.meeting_prompt = None
             name = app_name or self.meeting_call or ""
 
             def auto(reason):
                 threading.Thread(target=self.meeting_stop, args=(reason,), daemon=True).start()
             m = M.Meeting(self.cfg, self.engine, app_name=name, on_auto_stop=auto,
-                          on_note=lambda t: self._note(t, 6, kind="error"))
+                          on_note=lambda t: self._note(t, 6, kind="error"), resume=resume,
+                          can_refresh=lambda: self.state == IDLE)
             # only notes the bar's "take notes?" started stop with the call; notes started by hand stop by hand
             m.started_for_call = bool(app_name and app_name == self.meeting_call)
             m.call_exe = getattr(self, "meeting_call_exe", "") if m.started_for_call else ""
@@ -2355,7 +2367,7 @@ class App:
                            kind="error")
                 return str(e)
             self.meeting = m
-        self._note("Taking notes. Tell the others on the call", 3.5)
+        self._note("Notes go on" if resume_id else "Taking notes. Tell the others on the call", 3.5)
         if not self.cfg.get("meeting_consent_seen"):
             self.cfg["meeting_consent_seen"] = True
             save_config_key("meeting_consent_seen", True)
@@ -2383,7 +2395,23 @@ class App:
         self._note("Meeting notes saved" + (f" ({reason})" if reason else ""), 2.5, kind="ok")
         return rec
 
+    def meeting_keep_going(self) -> bool:
+        """Keep going on an automatic stop that is counting down (bar card, live page)."""
+        m = self.meeting
+        if not (m and m.state == "on" and m.stop_at):
+            return False
+        m.keep_going()
+        self._note("Notes go on", 2.0, kind="ok")
+        return True
+
     def meeting_prompt_answer(self, yes: bool) -> None:
+        m = self.meeting
+        if m and m.state == "on" and m.stop_at:  # the card is "Notes stop in 25 s": Keep going, or stop now
+            if yes:
+                self.meeting_keep_going()
+            else:
+                threading.Thread(target=self.meeting_stop, args=("by hand",), daemon=True).start()
+            return
         p = self.meeting_prompt
         self.meeting_prompt = None
         if not p:
@@ -2403,10 +2431,12 @@ class App:
 
     def _meeting_watch(self) -> None:
         """Every 3 s: which call app is using the mic (Windows privacy store, read-only). A new call -> the bar asks
-        "take notes?" for 60 s (never starts by itself). Notes started for that call stop 30 s after it ends."""
+        "take notes?" for 60 s (never starts by itself). Notes started for that call stop when it has been gone for
+        30 s, after a 25 s "Keep going" card. Every 30 min: summaries that could not be written are tried again."""
         import meeting as M
         gone_since = None
         last_prune = 0.0
+        last_pending = time.time()
         while not self.quit_requested:
             time.sleep(3)
             in_use: set = set()
@@ -2426,11 +2456,14 @@ class App:
                     # a browser call stays on while that browser still holds the mic (another tab in front is fine)
                     if call or (getattr(m, "call_exe", "") and m.call_exe in in_use):
                         gone_since = None
+                        if m.stop_reason == "call ended":
+                            m.keep_going(auto=True)  # back in the call (a re-join): no stop
                     elif gone_since is None:
                         gone_since = now
-                    elif now - gone_since > 30:
-                        gone_since = None
-                        threading.Thread(target=self.meeting_stop, args=("call ended",), daemon=True).start()
+                    elif now - gone_since > 5:
+                        m.stop_soon("call ended", 25)  # the cutter stops it when the card runs out
+                else:
+                    gone_since = None
                 continue
             gone_since = None
             if not call:
@@ -2448,6 +2481,22 @@ class App:
             if now - last_prune > 1800:
                 M.prune_audio(self.cfg.get("meeting_keep_audio_hours", 24))
                 last_prune = now
+            if now - last_pending > 1800 and not self.meeting_busy:
+                last_pending = now
+                threading.Thread(target=self._pending_summaries, daemon=True).start()
+
+    def _pending_summaries(self) -> None:
+        import meeting as M
+        if getattr(self, "_pending_run", False):
+            return
+        self._pending_run = True
+        try:
+            for rec in M.retry_pending(self.cfg, self.engine):
+                self._note(f"Meeting notes written: {rec.get('title') or 'your call'}", 4, kind="ok")
+        except Exception as e:
+            log(f"pending meeting summaries: {e}")
+        finally:
+            self._pending_run = False
 
     def _note(self, text: str, secs: float | None = None, raw: bool = False, kind: str = "notice"):
         """Show a message on the bar. kind: notice | ok | error | cancel | salute (bar-spec.json v2 hold times
@@ -3246,6 +3295,12 @@ class Pill:
         meeting = m.elapsed() if m is not None and m.state == "on" else -1.0
         pr = getattr(app, "meeting_prompt", None)
         prompt = pr[0] if pr and st == IDLE and meeting < 0 else ""
+        prompt_q = prompt_chip = ""
+        if meeting >= 0 and st == IDLE and m.stop_at:  # an automatic stop is coming: Keep going?
+            why = {"silence": "quiet for a while", "time limit": "time limit", "call ended": "call ended"}.get(
+                m.stop_reason, m.stop_reason)
+            prompt, prompt_chip = "stop", "Keep going"
+            prompt_q = f"Notes stop in {max(0, int(m.stop_at - now_wall))} s ({why})"
         if not app.cfg.get("show_pill", True) and meeting < 0 and not prompt:
             # "Show the bar" off: hidden, nothing drawn, click-through (meeting notes still show: never taken silently)
             self._set_transparent(True)
@@ -3264,7 +3319,7 @@ class Pill:
             state=st, note=text, kind=kind, theme=theme, key=key, level=float(level), hover=inside,
             mouse=(lx, ly) if inside else None, pressed=self._press[4] if self._press else None,
             dragging=self._dragging, always=app.cfg.get("pill_always", True) and not hidden,
-            meeting=meeting, prompt=prompt)
+            meeting=meeting, prompt=prompt, prompt_q=prompt_q, prompt_chip=prompt_chip)
 
     def draw(self) -> bool:
         """Returns True while something is moving (then the next frame waits for the compositor)."""
