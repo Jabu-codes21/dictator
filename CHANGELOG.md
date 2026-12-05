@@ -13,6 +13,10 @@
 4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
    If `requirements.txt` changed, they run `install.cmd` once.
 
+## 1.5.2 (5 Dec 2026)
+- Send feedback: in the tray menu and on the Settings page. It opens a new GitHub issue with the Dictator version and
+  Windows build filled in, nothing else. New check: `tests\check_feedback.py`.
+
 ## 1.5.1 (5 Dec 2026)
 - Your own time zone. Clock times, Today / Yesterday, the day streak, meeting lines, file names, the log and the MCP
   server now follow the time zone set in Windows (daylight saving included), and numbers and dates use your Windows

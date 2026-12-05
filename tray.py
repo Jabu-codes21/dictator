@@ -104,7 +104,7 @@ ASFW_ANY = 0xFFFFFFFF  # AllowSetForegroundWindow(ASFW_ANY): the window we are a
 TIP = "Dictator: hold {key}"
 KEY_LABEL = {}  # labels come from dictator.key_label
 (ID_OPEN, ID_SETTINGS, ID_PASTE, ID_PAUSE, ID_THEME_DICTATOR, ID_THEME_PLAIN, ID_HIDE, ID_RESET,
- ID_QUIT, ID_MEETING) = range(1, 11)
+ ID_QUIT, ID_MEETING, ID_FEEDBACK) = range(1, 12)
 SHELL_CLASSES = {"Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
                  "Progman", "WorkerW", "Windows.UI.Core.CoreWindow", "XamlExplorerHostIslandWindow"}
 
@@ -352,6 +352,7 @@ class Tray:
         user32.AppendMenuW(m, MF_STRING, ID_HIDE, "Show bar" if hidden else "Hide bar for 1 hour")
         user32.AppendMenuW(m, MF_STRING, ID_RESET, "Reset bar position")
         user32.AppendMenuW(m, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(m, MF_STRING, ID_FEEDBACK, "Send feedback")
         user32.AppendMenuW(m, MF_STRING, ID_QUIT, "Quit Dictator")
         pt = wt.POINT()
         if anchor:
@@ -414,6 +415,8 @@ class Tray:
             reset = getattr(app, "reset_bar", None)
             if reset:
                 reset()
+        elif cmd == ID_FEEDBACK:
+            threading.Thread(target=D.open_feedback, daemon=True).start()
         elif cmd == ID_MEETING:
             fn = app.meeting_stop if app.meeting_on() else app.meeting_start
             threading.Thread(target=fn, daemon=True).start()

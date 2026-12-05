@@ -767,6 +767,7 @@ async function renderSettings() {
       ${row("Clear all dictations", "Every dictation and quick note in Notes, with their recordings. Meetings stay.", `<button class="btn" id="clearAll">Clear all</button>`)}
       ${row("Keep recordings for", "For Try again on a failed dictation.", sel("keep_audio_hours", [[1, "1 hour"], [24, "24 hours"], [72, "3 days"], [168, "7 days"]], v.keep_audio_hours))}
       ${row("Data folder", esc(d.data_dir), `<button class="btn" id="openData">Open</button>`)}
+      ${row("Feedback", "Found a bug or want something? It opens a new issue on GitHub with your Dictator and Windows version filled in.", `<button class="btn" id="feedback">Send feedback</button>`)}
       ${row("Version", `Dictator ${esc(d.version)}. To get the newest: run <code>dictator.cmd update</code>, or ask your agent to update Dictator.`, "")}
     </section>`;
 
@@ -791,6 +792,7 @@ async function renderSettings() {
   });
   $("#resetBar").addEventListener("click", async () => { await post("/api/reset_bar"); toast(themed() ? "Aladeen! Bar is home" : "Bar is home"); });
   $("#openData").addEventListener("click", () => post("/api/open_data"));
+  $("#feedback").addEventListener("click", () => post("/api/feedback"));
   $("#addSnip").addEventListener("click", () => { $("#snips").insertAdjacentHTML("beforeend", snipRow("", "")); wireSnips(); $("#snips .snip-row:last-child input").focus(); });
   wireSnips();
   box.querySelectorAll("[data-unlearn]").forEach((b) => b.addEventListener("click", async () => {

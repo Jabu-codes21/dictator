@@ -71,7 +71,7 @@ live. History, `dictator.log` and 24 h of audio are in the same folder.
 The Dictator icon sits in the tray. A small dot shows the state: red while you dictate, gold while it transcribes,
 coral for 10 s after a failed one, hollow while paused. Left-click opens the window; right-click (or right-click the
 bar) gives: Open Dictator, Settings, Paste last dictation (back into the app you were in), Pause dictation, Theme,
-Hide bar for 1 hour, Reset bar position, Quit Dictator.
+Hide bar for 1 hour, Reset bar position, Send feedback, Quit Dictator.
 
 The window (`window.py` + `ui\`) is a local page on 127.0.0.1 (random port, random token, only this PC) shown in an
 Edge app window with the Dictator icon. Closing it leaves Dictator running in the tray.
@@ -205,9 +205,11 @@ Any other client: a stdio server, command `<python.exe> <Dictator folder>\mcp_se
 MIT (`LICENSE`): use it, change it, share it. The work by others that Dictator includes or downloads, and
 the licence of each, is listed in `NOTICES.md`.
 
-## Contributing
+## Feedback and contributing
 
-Issues and pull requests are welcome. The offline checks are `python tests\check_*.py` (no network, temporary
+Found a bug or want something? Tray menu → **Send feedback** (or Settings → Send feedback) opens a new
+[issue](https://github.com/Jabu-codes21/dictator/issues) with your Dictator and Windows version filled in. Pull
+requests are welcome too. The offline checks are `python tests\check_*.py` (no network, temporary
 data folder); `tests\e2e.py` drives the real app with synthetic keys, so run it on a PC you leave alone for a minute.
 
 ## Install with an AI agent

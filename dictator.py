@@ -100,13 +100,33 @@ threading.excepthook = lambda a: _write_crash(f"thread {getattr(a.thread, 'name'
 
 # ---------------------------------------------------------------- paths, config, logging
 
-VERSION = "1.5.1"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
+VERSION = "1.5.2"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
 APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
 REC_DIR = os.path.join(APP_DIR, "recordings")
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 HISTORY_PATH = os.path.join(APP_DIR, "history.jsonl")
 LOG_PATH = os.path.join(APP_DIR, "dictator.log")
 PID_PATH = os.path.join(APP_DIR, "dictator.pid")
+ISSUES_URL = "https://github.com/Jabu-codes21/dictator/issues"
+
+
+def feedback_url() -> str:
+    """A new GitHub issue with the version and Windows build filled in (nothing else: no name, no text, no paths)."""
+    import platform
+    import urllib.parse
+    body = (f"What happened, or what would you like?\n\n\n---\nDictator {VERSION}, Windows {platform.release()} "
+            f"(build {platform.version()})")
+    return f"{ISSUES_URL}/new?" + urllib.parse.urlencode({"body": body})
+
+
+def open_feedback() -> None:
+    """Open the feedback page (a new GitHub issue) in the default browser."""
+    try:
+        os.startfile(feedback_url())
+    except OSError as e:
+        log(f"could not open the feedback page: {e}")
+
+
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))  # only a fallback, if the PC's own time zone cannot be read
 TZ_OVERRIDE: dt.tzinfo | None = None  # tests (and `"time_zone": "+HH:MM"` in config.json) set a fixed zone here
 

@@ -1160,6 +1160,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     tpl = body.get("template")
                     _meeting_job(app, M.redo, mid, app.cfg, eng, False, True, tpl if tpl in M.TEMPLATES else None)
                 return self._json({"ok": True})
+            if p == "/api/feedback":
+                D.open_feedback()
+                return self._json({"ok": True})
             if p == "/api/open_data":
                 os.startfile(D.APP_DIR)
                 return self._json({"ok": True})
