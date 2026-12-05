@@ -34,20 +34,20 @@ def check(name: str, ok: bool, extra: str = "") -> None:
     print(f"{'PASS' if ok else 'FAIL'}  {name}{('  ' + extra) if extra else ''}")
 
 
-P = "I watched the her mozi video and joined fiver today."
+P = "I watched the cal mora video and joined fiver today."
 B = "Hi team. " + P
-A = "Hi team. I watched the Hormozi video and joined Fiverr today."
+A = "Hi team. I watched the Kalmora video and joined Fiverr today."
 
 # ---------------------------------------------------------------- which corrections count
 got = D.learn_candidates(B, A, P)
-check("two name fixes found", got == [("her mozi", "Hormozi"), ("fiver", "Fiverr")], repr(got))
+check("two name fixes found", got == [("cal mora", "Kalmora"), ("fiver", "Fiverr")], repr(got))
 check("no change = nothing", D.learn_candidates(B, B, P) == [])
 check("rewrite = nothing", D.learn_candidates(B, "Hi team. Totally new message about something else now.", P) == [])
 check("edit outside the pasted words = nothing", D.learn_candidates(B, "Hello Ravi. " + P, P) == [])
-check("pasted text not in the field = nothing", D.learn_candidates("other text", "other Hormozi", P) == [])
+check("pasted text not in the field = nothing", D.learn_candidates("other text", "other Kalmora", P) == [])
 check("lower-case grammar fix ignored", D.learn_candidates(B, B.replace("joined", "joins"), P) == [])
 check("common word fix ignored (There)", not D.learn_ok("their", "There"))
-check("unrelated word ignored", not D.learn_ok("cat", "Hormozi"))
+check("unrelated word ignored", not D.learn_ok("cat", "Kalmora"))
 check("sound-alike learned (feeble -> Fable)", D.learn_ok("feeble", "Fable"))
 check("inner-capital case fix learned (brightpath -> BrightPath)", D.learn_ok("brightpath", "BrightPath"))
 check("plain capitalisation ignored (ok -> Ok)", not D.learn_ok("ok", "Ok"))
@@ -61,24 +61,24 @@ check("added words are not corrections", D.learn_candidates(B, B.replace("joined
 cfg = {"vocabulary": ["BrightPath"], "dictionary": {"bright path": "BrightPath"}, "learned": [], "snippets": {"camp link": "x"}}
 for said, word in got:
     cfg.update(D.learn_word(cfg, said, word, "t"))
-check("words added to the list", cfg["vocabulary"] == ["BrightPath", "Hormozi", "Fiverr"])
+check("words added to the list", cfg["vocabulary"] == ["BrightPath", "Kalmora", "Fiverr"])
 check("one fix writes no Dictionary rule (it may be a changed mind)", cfg["dictionary"] == {"bright path": "BrightPath"},
       repr(cfg["dictionary"]))
-check("the fix is counted", cfg.get("learn_seen") == {"her mozi -> Hormozi": 1, "fiver -> Fiverr": 1}, repr(cfg.get("learn_seen")))
+check("the fix is counted", cfg.get("learn_seen") == {"cal mora -> Kalmora": 1, "fiver -> Fiverr": 1}, repr(cfg.get("learn_seen")))
 for said, word in got:
     cfg.update(D.learn_word(cfg, said, word, "t"))
-check("the same fix twice adds the rules", cfg["dictionary"] == {"bright path": "BrightPath", "her mozi": "Hormozi", "fiver": "Fiverr"},
+check("the same fix twice adds the rules", cfg["dictionary"] == {"bright path": "BrightPath", "cal mora": "Kalmora", "fiver": "Fiverr"},
       repr(cfg["dictionary"]))
 check("a rule made clears its count", cfg["learn_seen"] == {}, repr(cfg["learn_seen"]))
-check("recorded as learned", [x["word"] for x in cfg["learned"]] == ["Hormozi", "Fiverr"]
-      and cfg["learned"][0]["said"] == ["her mozi"])
-check("learning it again = nothing", D.learn_word(cfg, "her mozi", "Hormozi") is None)
-ch = D.learn_word(cfg, "hor mozi", "Hormozi")
-check("a new way of mishearing, once: only counted", ch and set(ch) == {"learn_seen"} and ch["learn_seen"] == {"hor mozi -> Hormozi": 1})
+check("recorded as learned", [x["word"] for x in cfg["learned"]] == ["Kalmora", "Fiverr"]
+      and cfg["learned"][0]["said"] == ["cal mora"])
+check("learning it again = nothing", D.learn_word(cfg, "cal mora", "Kalmora") is None)
+ch = D.learn_word(cfg, "kal mora", "Kalmora")
+check("a new way of mishearing, once: only counted", ch and set(ch) == {"learn_seen"} and ch["learn_seen"] == {"kal mora -> Kalmora": 1})
 cfg.update(ch)
-ch = D.learn_word(cfg, "hor mozi", "Hormozi")
-check("... twice: adds only a rule", ch and ch["vocabulary"] == cfg["vocabulary"] and ch["dictionary"]["hor mozi"] == "Hormozi"
-      and ch["learned"][0]["said"] == ["her mozi", "hor mozi"])
+ch = D.learn_word(cfg, "kal mora", "Kalmora")
+check("... twice: adds only a rule", ch and ch["vocabulary"] == cfg["vocabulary"] and ch["dictionary"]["kal mora"] == "Kalmora"
+      and ch["learned"][0]["said"] == ["cal mora", "kal mora"])
 cfg.update(ch)
 
 # finding 2 (P0): a changed mind must never become a rule
@@ -102,12 +102,12 @@ check("fix counts are capped at 200, oldest out", len(ch["learn_seen"]) == 200 a
 check("no rule for a common word", D.learn_word({"vocabulary": []}, "the", "Thé")["dictionary"] == {})
 check("no rule over a quick-insert phrase", D.learn_word(cfg, "camp link", "CampLink")["dictionary"].get("camp link") is None)
 check("no rule over an existing Dictionary entry", D.learn_word(cfg, "bright path", "Brightpath2")["dictionary"]["bright path"] == "BrightPath")
-undo = D.unlearn_word(cfg, "hormozi")
-check("undo removes the word and its rules", "Hormozi" not in undo["vocabulary"] and "her mozi" not in undo["dictionary"]
-      and "hor mozi" not in undo["dictionary"] and undo["dictionary"]["bright path"] == "BrightPath")
-check("undo keeps it from coming back", "Hormozi" in undo["learn_ignore"])
+undo = D.unlearn_word(cfg, "kalmora")
+check("undo removes the word and its rules", "Kalmora" not in undo["vocabulary"] and "cal mora" not in undo["dictionary"]
+      and "kal mora" not in undo["dictionary"] and undo["dictionary"]["bright path"] == "BrightPath")
+check("undo keeps it from coming back", "Kalmora" in undo["learn_ignore"])
 cfg.update(undo)
-check("an undone word is never learned again", D.learn_word(cfg, "her mozi", "Hormozi") is None)
+check("an undone word is never learned again", D.learn_word(cfg, "cal mora", "Kalmora") is None)
 try:
     D.unlearn_word(cfg, "Nobody")
     check("undo of an unknown word refused", False)
@@ -158,20 +158,20 @@ def run_watch(seq, cfg_):
 
 saved_path = D.CONFIG_PATH
 me = run_watch([{"text": B, "password": False, "pid": 7},
-                {"text": B.replace("her mozi", "Hor"), "password": False, "pid": 7},  # typing in progress
+                {"text": B.replace("cal mora", "Hor"), "password": False, "pid": 7},  # typing in progress
                 {"text": "Other app text", "password": False, "pid": 9},               # looked elsewhere
                 {"text": A, "password": False, "pid": 7},
                 {"text": "", "password": False, "pid": 7}], {"vocabulary": [], "dictionary": {}, "learned": []})
-check("watch learns from the last reading before the box was cleared", me.cfg["vocabulary"] == ["Hormozi", "Fiverr"],
+check("watch learns from the last reading before the box was cleared", me.cfg["vocabulary"] == ["Kalmora", "Fiverr"],
       repr(me.cfg.get("vocabulary")))
-check("the bar says what was learned", notes == ["Learned: Hormozi", "Learned: Fiverr"], repr(notes))
-check("learned words saved to config.json", D.load_config()["vocabulary"] == ["Hormozi", "Fiverr"])
+check("the bar says what was learned", notes == ["Learned: Kalmora", "Learned: Fiverr"], repr(notes))
+check("learned words saved to config.json", D.load_config()["vocabulary"] == ["Kalmora", "Fiverr"])
 notes.clear()
 SEQ = [{"text": B, "password": False, "pid": 7}, {"text": A, "password": False, "pid": 7}, {"text": "", "password": False, "pid": 7}]
 run_watch(SEQ, me.cfg)
-check("the same fix again: the bar shows the new rule", notes == ["Learned: her mozi → Hormozi", "Learned: fiver → Fiverr"],
+check("the same fix again: the bar shows the new rule", notes == ["Learned: cal mora → Kalmora", "Learned: fiver → Fiverr"],
       ascii(notes))
-check("... and the rules are saved", D.load_config()["dictionary"] == {"her mozi": "Hormozi", "fiver": "Fiverr"})
+check("... and the rules are saved", D.load_config()["dictionary"] == {"cal mora": "Kalmora", "fiver": "Fiverr"})
 notes.clear()
 me = run_watch([{"text": None, "password": True, "pid": 7}, {"text": A, "password": False, "pid": 7}],
                {"vocabulary": [], "dictionary": {}, "learned": []})
@@ -195,7 +195,7 @@ FakeReader.read = read_then_newer
 D.App._watch_edits(newer, P, 1)
 FakeReader.read = real_read
 check("a newer paste stops the older watch (and it still learns what it saw)",
-      len(reads) == 5 and newer.cfg["vocabulary"] == ["Hormozi", "Fiverr"], f"{len(reads)} reads")
+      len(reads) == 5 and newer.cfg["vocabulary"] == ["Kalmora", "Fiverr"], f"{len(reads)} reads")
 uia.FocusReader, D.time.sleep = real_reader, real_sleep
 
 # ---------------------------------------------------------------- the real reader on two Win32 edit boxes
@@ -216,7 +216,7 @@ try:
         import ctypes
         ctypes.windll.user32.SendMessageW(edit, 0x000C, 0, ctypes.c_wchar_p(A))  # WM_SETTEXT: the person's fix
         after = r.read_hwnd(edit)["text"]
-        check("a fix in the box is seen and learned", D.learn_candidates(B, after, P) == [("her mozi", "Hormozi"), ("fiver", "Fiverr")])
+        check("a fix in the box is seen and learned", D.learn_candidates(B, after, P) == [("cal mora", "Kalmora"), ("fiver", "Fiverr")])
     finally:
         r.close()
 finally:
@@ -225,9 +225,9 @@ finally:
 # ---------------------------------------------------------------- window: settings data, toggle, undo route
 fake = types.SimpleNamespace(cfg=D.load_config(), state=D.IDLE, pending=0, slock=threading.Lock(), paused=False,
                              engine=D.NoEngine({}), _warm=lambda: None)
-fake.cfg.update(learned=[{"word": "Hormozi", "said": ["her mozi"], "at": "t"}, {"word": "Gone", "said": [], "at": "t"}])
+fake.cfg.update(learned=[{"word": "Kalmora", "said": ["cal mora"], "at": "t"}, {"word": "Gone", "said": [], "at": "t"}])
 sd = W.settings_data(fake)
-check("Settings lists learned words still in the list", [x["word"] for x in sd["learned"]] == ["Hormozi"])
+check("Settings lists learned words still in the list", [x["word"] for x in sd["learned"]] == ["Kalmora"])
 check("learn_words is a setting, on by default", sd["values"]["learn_words"] is True)
 srv = W.Server(fake)
 threading.Thread(target=srv.httpd.serve_forever, daemon=True).start()
@@ -243,8 +243,8 @@ def call(path, body):
         return e.code
 
 
-check("POST /api/unlearn works", call("/api/unlearn", {"word": "Hormozi"}) == 200
-      and "Hormozi" not in D.load_config()["vocabulary"] and "Hormozi" in D.load_config()["learn_ignore"])
+check("POST /api/unlearn works", call("/api/unlearn", {"word": "Kalmora"}) == 200
+      and "Kalmora" not in D.load_config()["vocabulary"] and "Kalmora" in D.load_config()["learn_ignore"])
 check("POST /api/unlearn refuses an unknown word", call("/api/unlearn", {"word": "Nobody"}) == 400)
 check("learning can be turned off", call("/api/settings", {"key": "learn_words", "value": False}) == 200
       and D.load_config()["learn_words"] is False)

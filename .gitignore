@@ -15,7 +15,7 @@ cloud.env
 
 # The owner's local notes (never published)
 HANDOFF.md
-REVIEW-FABLE-*.md
+REVIEW-*.md
 
 # Test runs, recordings, caches, logs
 tests/_run/

@@ -29,8 +29,8 @@ cfg.update(engine="cloud", setup_done=True,
                      "camp link": "https://example.com/camp?utm_source=dictator&utm_medium=chat",
                      "sign off": "Thanks,\nAsha"},
            tones={"chats": "very_casual", "work": "casual", "email": "formal", "other": "formal"},
-           vocabulary=["BrightPath", "Hormozi", "Fiverr"], dictionary={"her mozi": "Hormozi", "fiver": "Fiverr"},
-           learned=[{"word": "Hormozi", "said": ["her mozi"], "at": ""}, {"word": "Fiverr", "said": ["fiver"], "at": ""}])
+           vocabulary=["BrightPath", "Kalmora", "Fiverr"], dictionary={"cal mora": "Kalmora", "fiver": "Fiverr"},
+           learned=[{"word": "Kalmora", "said": ["cal mora"], "at": ""}, {"word": "Fiverr", "said": ["fiver"], "at": ""}])
 with open(D.CONFIG_PATH, "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2)
 
@@ -44,7 +44,7 @@ rows = [
      "cloud_model": "@cf/meta/llama-3.3-70b-instruct-fp8-fast", "stt_ms": 1180}),
     ("chrome.exe", "Hi Ravi,\nThe camp dates are confirmed for May.\nThanks,\nAsha", {"engine": "Groq whisper-large-v3-turbo",
      "cloud_stt": "whisper-large-v3-turbo", "cloud_model": "openai/gpt-oss-20b", "stt_ms": 950}),
-    ("code.exe", "Fable review of the setup page is done.", {"engine": "Cloudflare nova3", "cloud_stt": "parakeet-local", "stt_ms": 2100}),
+    ("code.exe", "The review of the setup page is done.", {"engine": "Cloudflare nova3", "cloud_stt": "parakeet-local", "stt_ms": 2100}),
 ]
 for i, (exe, text, meta) in enumerate(rows):
     ts = (now - dt.timedelta(minutes=10 * (len(rows) - i))).isoformat(timespec="seconds")

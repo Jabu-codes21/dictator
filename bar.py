@@ -207,8 +207,8 @@ class Meter:
         return self.hist[0][1] if self.hist else self.L
 
     def heights(self, now: float, lo: float, hi: float, still: bool = False) -> list[float]:
-        """Live bars. Under them runs a soft "listening" wave (his ask, 28 Nov 00:24 IST: in silence the flat dots
-        looked like the recording had stopped): two travelling sines, 14-30% of the range, that the voice level
+        """Live bars. Under them runs a soft "listening" wave (in silence the flat dots looked like the
+        recording had stopped): two travelling sines, 14-30% of the range, that the voice level
         takes over the moment it is louder. Reduced motion keeps a still, gently raised shape."""
         out = []
         for i in range(13):

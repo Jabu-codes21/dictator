@@ -315,7 +315,7 @@ TOOLS = [
      "fn": t_get_dictionary, "ro": True},
     {"name": "add_word",
      "description": "Add or update a dictionary replacement: whenever the speech-to-text hears 'say' (whole word or phrase, any case), "
-                    "Dictator writes 'write'. Use it for a word that keeps coming out wrong, e.g. say='fable revit', write='Fable review'. "
+                    "Dictator writes 'write'. Use it for a word that keeps coming out wrong, e.g. say='fig ma', write='Figma'. "
                     "The running app picks it up after a restart or a change in its Settings.",
      "inputSchema": {"type": "object", "properties": {
          "say": {**STR, "description": "What the transcript wrongly contains."},
@@ -323,7 +323,7 @@ TOOLS = [
      "fn": t_add_word, "ro": False},
     {"name": "add_vocabulary",
      "description": "Add a name or term to the vocabulary: a spelling hint sent to the speech-to-text and clean-up step "
-                    "(brand names, people, jargon: 'Supabase', 'Fable'). Keep the list short (under about 40 words). "
+                    "(brand names, people, jargon: 'Supabase', 'Figma'). Keep the list short (under about 40 words). "
                     "The running app picks it up after a restart or a change in its Settings.",
      "inputSchema": {"type": "object", "properties": {"word": {**STR, "description": "The word or short phrase, spelled correctly."}},
                      "required": ["word"]},

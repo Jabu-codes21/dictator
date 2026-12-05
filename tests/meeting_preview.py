@@ -33,13 +33,13 @@ with open(D.CONFIG_PATH, "w", encoding="utf-8") as f:
     json.dump(cfg, f, indent=2)
 
 now = dt.datetime.now(dt.timezone.utc)
-CALL = [("them", "Hi, thanks for joining. So the plan was to launch the summer camp page on Wednesday."),
+CALL = [("them", "Hi, thanks for joining. So the plan was to launch the new pricing page on Wednesday."),
         ("you", "Right, but the brochure is not ready yet. Can we move the launch to Friday?"),
         ("them", "Friday works. Ravi, can you send the final brochure by Thursday evening?"),
         ("them", "Yes, I will send it by Thursday evening, and I'll share the photos too."),
-        ("you", "Great. I'll book the hall for the parent session and send the invite to the families."),
-        ("them", "And let's keep the fee at forty-five thousand a week, same as last year."),
-        ("you", "Agreed. I'll update the payment links tonight.")]
+        ("you", "Great. I'll book the room for the launch webinar and send the invite to the customers."),
+        ("them", "And let's keep the price at forty-nine dollars a month, same as last year."),
+        ("you", "Agreed. I'll update the checkout links tonight.")]
 
 
 def make(mid_minutes_ago, kind, engine, app, notes, them="Them", failed=None, lines=CALL):
@@ -56,30 +56,30 @@ def make(mid_minutes_ago, kind, engine, app, notes, them="Them", failed=None, li
 
 
 make(200, "cloud", "Cloudflare nova3", "Zoom", {
-    "title": "Summer camp launch plan", "how": "model", "calls": 1, "model": "meta/llama-3.3-70b-instruct-fp8-fast",
-    "summary": ["The camp page launch moves from Wednesday to Friday.", "The brochure is not final yet; Ravi sends it by Thursday evening.",
-                "A parent session will be held in the hall.", "The fee stays at Rs 45,000 a week."],
-    "decisions": ["Launch on Friday", "Fee stays at Rs 45,000 a week"],
-    "actions": [{"who": "You", "what": "Book the hall for the parent session", "when": ""},
-                {"who": "You", "what": "Send the invite to the families", "when": ""},
-                {"who": "You", "what": "Update the payment links", "when": "tonight"},
+    "title": "Pricing page launch plan", "how": "model", "calls": 1, "model": "meta/llama-3.3-70b-instruct-fp8-fast",
+    "summary": ["The pricing page launch moves from Wednesday to Friday.", "The brochure is not final yet; Ravi sends it by Thursday evening.",
+                "A launch webinar will be held.", "The price stays at $49 a month."],
+    "decisions": ["Launch on Friday", "Price stays at $49 a month"],
+    "actions": [{"who": "You", "what": "Book the room for the launch webinar", "when": ""},
+                {"who": "You", "what": "Send the invite to the customers", "when": ""},
+                {"who": "You", "what": "Update the checkout links", "when": "tonight"},
                 {"who": "Ravi", "what": "Send the final brochure and the photos", "when": "Thursday evening"}]}, them="Ravi")
 rich = make(150, "cloud", "Cloudflare whisper", "Meet", {
-    "title": "Parent call: summer camp", "how": "model", "calls": 1, "template": "sales",
-    "tldr": "A parent of a Class 7 child asked about the summer camp; the fee and Friday launch were confirmed and she "
-            "will decide after the parent session.",
-    "summary": ["A parent of a Class 7 child asked about the summer camp."],
-    "topics": [{"name": "Her situation", "points": ["Her daughter is in Class 7 and loves robotics.",
-                                                   "She worries about the long day away from home."]},
-               {"name": "What was offered", "points": ["The camp page launches on Friday.",
-                                                      "The fee stays at Rs 45,000 a week, same as last year."]},
-               {"name": "Objections", "points": ["Price felt high: answered with the scholarship form."]}],
-    "decisions": ["She joins the parent session first"],
-    "actions": [{"who": "You", "what": "Send the scholarship form", "when": "tonight", "done": True},
-                {"who": "You", "what": "Book the hall for the parent session", "when": ""},
+    "title": "Customer call: team plan", "how": "model", "calls": 1, "template": "sales",
+    "tldr": "A customer asked about the team plan; the price and Friday launch were confirmed and she "
+            "will decide after the launch webinar.",
+    "summary": ["A customer asked about the team plan."],
+    "topics": [{"name": "Her situation", "points": ["Her team of 7 already uses the free plan.",
+                                                   "She worries about moving their old data."]},
+               {"name": "What was offered", "points": ["The pricing page launches on Friday.",
+                                                      "The price stays at $49 a month, same as last year."]},
+               {"name": "Objections", "points": ["Price felt high: answered with the annual discount."]}],
+    "decisions": ["She joins the launch webinar first"],
+    "actions": [{"who": "You", "what": "Send the annual discount offer", "when": "tonight", "done": True},
+                {"who": "You", "what": "Book the room for the launch webinar", "when": ""},
                 {"who": "Ravi", "what": "Send the final brochure and the photos", "when": "Thursday evening"}],
-    "open_questions": ["Is there a pick-up from Whitefield?"]}, them="Mrs Rao")
-rich["my_notes"] = "Ask about pick-up from Whitefield\nScholarship form tonight"
+    "open_questions": ["Is there an import from spreadsheets?"]}, them="Ms Lee")
+rich["my_notes"] = "Ask about the spreadsheet import\nDiscount offer tonight"
 rich["template"] = "sales"
 M.save(rich)
 rec_local = make(120, "local", "Parakeet v3 int8 on CPU (4 threads)", "Teams", None)

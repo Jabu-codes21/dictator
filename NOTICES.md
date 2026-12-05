@@ -7,7 +7,7 @@ installs or downloads, and the licence each comes under. It is a record, not leg
 
 | What | Where | Licence |
 |---|---|---|
-| onnx-asr 0.12.0 (Ilya Stupakov) | `vendor\onnx_asr`, `vendor\bin\onnx-asr.exe` | MIT (`vendor\onnx_asr-0.12.0.dist-info\licenses\LICENSE`) |
+| onnx-asr 0.12.0 (Ilya Stupakov) | `vendor\onnx_asr` | MIT (`vendor\onnx_asr-0.12.0.dist-info\licenses\LICENSE`) |
 
 ## Installed by `requirements.txt` (each package carries its own licence files)
 

@@ -258,7 +258,7 @@ check("Try again while the limit is still used up: heard on this PC", len(r["lin
       and r.get("local_pieces") == 1 and qe2.online == 1)
 D.parakeet_on_disk = real_on_disk
 
-# Stop always saves (Fable review 1 Dec, P0): a summary call that raises, and a piece that crashes the code
+# Stop always saves (review 1 Dec, P0): a summary call that raises, and a piece that crashes the code
 class ChatDown(FakeEngine):
     kind = ""
 
@@ -539,7 +539,7 @@ check("rocket: sharpened nose is a point (tip at x 14, on the axis)", abs(max(x 
       and abs([y for x, y in cone if x == max(x for x, _ in cone)][0]) < 0.05)
 check("rocket: still round at 0.3 s, pointy by 0.6 s", bar.SHARPEN_AT > 0.3 and bar.SHARPEN_AT + 0.12 < 0.6)
 
-# ---------------------------------------------------------------- 8b. meeting upgrades (Fable review, 1 Dec 2026)
+# ---------------------------------------------------------------- 8b. meeting upgrades (review, 1 Dec 2026)
 # faster pieces on Cloudflare and this PC (Groq keeps 10-30 s: it bills 10 s a clip)
 m = M.Meeting(cfg, FakeEngine(), sources={"you": M.WavSource(quiet(1)), "them": M.WavSource(quiet(1))})
 check("fast pieces: this PC and Cloudflare cut 4-15 s, Groq 10-30 s",

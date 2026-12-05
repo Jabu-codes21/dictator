@@ -1,9 +1,29 @@
 # Dictator: hold-to-talk dictation for Windows
 
-**Install with your AI agent:** point it (Claude Code, Codex, Cursor, any agent that runs PowerShell) at this repo,
-https://github.com/Jabu-codes21/dictator, and say "install Dictator from this repo". It follows
-[INSTALL-FOR-AGENTS.md](INSTALL-FOR-AGENTS.md).
-Want to read along? [SETUP.md](SETUP.md) is the guide for you.
+Hold **Right Alt**, speak, let go: clean text is typed into whatever app you are in. Free, open source (MIT),
+Windows 10 and 11. Runs on your own free Groq or Cloudflare account, or fully offline on your PC.
+
+![The Dictator bar: resting, listening while you hold Right Alt, transcribing, done](design/demo.gif)
+
+## Quick start
+
+**With an AI agent (easiest):** point Claude Code, Codex, Cursor or any agent that runs PowerShell at this repo and
+say "install Dictator from this repo". It follows [INSTALL-FOR-AGENTS.md](INSTALL-FOR-AGENTS.md).
+
+**By hand:**
+
+1. Install **Python 3.12** from [python.org](https://www.python.org/downloads/windows/) (keep "tcl/tk and IDLE"
+   ticked, and tick "Add python.exe to PATH").
+2. Get Dictator: **Code > Download ZIP** on this page and extract it, or
+   `git clone https://github.com/Jabu-codes21/dictator.git` (a clone can update itself with `dictator.cmd update`).
+3. Double-click **`install.cmd`** in the folder. Say **Y** when it offers to install the Python packages (a few
+   hundred MB, once). It makes Start-menu and desktop shortcuts and starts Dictator.
+4. The **Setup page** opens: it checks your PC, suggests one of the four free ways below, and you pick.
+
+[SETUP.md](SETUP.md) walks through the same steps in more detail. Times in the app are shown in India time (IST) for
+now.
+
+## What it does
 
 Hold **Right Alt**, speak, let go: the words are typed into whatever app has focus, cleaned up the way you would have
 typed them (fillers out, "Tuesday, no wait, Wednesday" applied, spoken lists become numbered lists). While holding Right Alt,
@@ -26,15 +46,8 @@ you are typing into and your "Words to spell right" list); nothing is kept there
 
 ## Use
 
-Install once (Start-menu and desktop shortcuts with the Dictator icon, then it starts):
-
-```powershell
-.\install.cmd
-```
-
-(run it in the Dictator folder; `install.cmd "C:\path\to\python.exe"` picks a Python if it cannot find one).
-
-After that: the **Dictator** shortcut (or `dictator.cmd`). Starting it again while it runs opens the window.
+After the [Quick start](#quick-start): the **Dictator** shortcut (or `dictator.cmd`) starts it; starting it again
+while it runs opens the window. `install.cmd "C:\path\to\python.exe"` picks a Python if it cannot find one.
 
 | Do | How |
 |---|---|
@@ -62,23 +75,32 @@ bar) gives: Open Dictator, Settings, Paste last dictation (back into the app you
 Hide bar for 1 hour, Reset bar position, Quit Dictator.
 
 The window (`window.py` + `ui\`) is a local page on 127.0.0.1 (random port, random token, only this PC) shown in an
-Edge app window with the Dictator icon. **Home**: words, time saved against typing at 40 wpm, words per minute, day
-streak (IST), your rank, top apps, recent. **Notes**: every dictation and quick note by day, search, a filter (All / Notes / Dictations / Flagged), copy, "Try again"
-on failed ones, **Play** (while the recording is kept), **Flag** (came out wrong: the row and a copy of its recording
-are kept in `recordings\flagged` and `flags.json` to check later), and a small line under each saying which engine
-heard it, which model cleaned it up and how long it took. **Transcribe**: drop a recording, get TXT / SRT / JSON (Parakeet on this PC, nothing uploaded). **Settings**:
-shortcuts (hold, note, hands-free), period/capitals/fillers, paste or type, microphone (with **Quiet voice boost**: Off / Auto up to +20 dB / Strong up to +32 dB for talking from across the room), language, bar, theme, engine, **Words to spell right** (up to 40 names and terms, sent to the speech-to-text and the clean-up; keep it short, a long list hurts accuracy; with **Learn from my corrections**, on by default: when you fix a name
-Dictator got wrong in the box it just pasted into, within 45 s, the name is added here with a heard-as rule in the
-Dictionary and "Learned: Hormozi" shows on the bar. It reads that box through Windows UI Automation (`uia.py`,
-read-only, never a password box, nothing leaves the PC), learns only names and terms (a capital or a digit, up to 3
-words, close in spelling or sound), lets the oldest learned word go when the 40-word list is full (never one you added),
-and each learned word has Undo), dictionary, **Quick inserts** (say a phrase such as "insert my email" and
-the saved text goes in, alone or mid-sentence; up to 100, phrase 60 / text 4,000 characters; works on every engine, a
-lone phrase skips the clean-up call), **Tone per app** (Chats / Work chat / Email / Everything else, each Formal,
-Casual = no full stop at the end, or Very casual = lower-case starts too; the app group comes from the app, or the tab
-title in a browser, which is never stored; the casing rules run on every engine, the online clean-up also gets one
-tone line; Email puts a greeting and sign-off on their own lines), start when
-you sign in (HKCU Run key), data folder. Closing the window leaves Dictator running in the tray.
+Edge app window with the Dictator icon. Closing it leaves Dictator running in the tray.
+
+- **Home**: words, time saved against typing at 40 wpm, words per minute, day streak (IST), your rank, top apps, recent.
+- **Notes**: every dictation and quick note by day, search, a filter (All / Notes / Dictations / Flagged), copy,
+  "Try again" on failed ones, **Play** (while the recording is kept), **Flag** (came out wrong: the row and a copy of
+  its recording are kept in `recordingslagged` and `flags.json` to check later), and a small line under each saying
+  which engine heard it, which model cleaned it up and how long it took.
+- **Transcribe**: drop a recording, get TXT / SRT / JSON (Parakeet on this PC, nothing uploaded).
+- **Settings**:
+  - shortcuts (hold, note, hands-free), period/capitals/fillers, paste or type, language, bar, theme, engine, start
+    when you sign in (HKCU Run key), data folder.
+  - microphone, with **Quiet voice boost**: Off / Auto up to +20 dB / Strong up to +32 dB for talking from across the room.
+  - **Words to spell right**: up to 40 names and terms, sent to the speech-to-text and the clean-up; keep it short, a
+    long list hurts accuracy.
+  - **Learn from my corrections** (on by default): when you fix a name Dictator got wrong in the box it just pasted
+    into, within 45 s, the name is added to Words to spell right with a heard-as rule in the Dictionary, and
+    "Learned: Kalmora" shows on the bar. It reads that box through Windows UI Automation (`uia.py`, read-only, never a
+    password box, nothing leaves the PC), learns only names and terms (a capital or a digit, up to 3 words, close in
+    spelling or sound), lets the oldest learned word go when the 40-word list is full (never one you added), and each
+    learned word has Undo.
+  - **Quick inserts**: say a phrase such as "insert my email" and the saved text goes in, alone or mid-sentence; up to
+    100, phrase 60 / text 4,000 characters; works on every engine, a lone phrase skips the clean-up call.
+  - **Tone per app** (Chats / Work chat / Email / Everything else): Formal, Casual = no full stop at the end, or Very
+    casual = lower-case starts too. The app group comes from the app, or the tab title in a browser, which is never
+    stored. The casing rules run on every engine, the online clean-up also gets one tone line; Email puts a greeting
+    and sign-off on their own lines.
 
 ## Meeting notes
 
@@ -129,7 +151,7 @@ A playful mock-dictator theme, on by default; `"theme": "plain"` in `config.json
 - About one dictation in 25 gets a rare line instead ("Aladeen! The keyboard has been overthrown.").
 - `dictator.cmd stats` gives a rank by words dictated: Citizen, Clerk of Decrees (500), Captain (2,000),
   Colonel (5,000), General (15,000), Supreme Leader (40,000), Admiral General (100,000).
-- Logo: a white-gloved hand, index finger raised (`design\`). Original art: no likeness of any real person, no stills, no logos.
+- Logo: a white-gloved hand, index finger raised (`design\`), AI-generated (Gemini) and cleaned up: no likeness of any real person, no stills, no logos.
 
 ## Files
 
@@ -180,6 +202,11 @@ Any other client: a stdio server, command `<python.exe> <Dictator folder>\mcp_se
 
 MIT (`LICENSE`): use it, change it, share it. The work by others that Dictator includes or downloads, and
 the licence of each, is listed in `NOTICES.md`.
+
+## Contributing
+
+Issues and pull requests are welcome. The offline checks are `python tests\check_*.py` (no network, temporary
+data folder); `tests\e2e.py` drives the real app with synthetic keys, so run it on a PC you leave alone for a minute.
 
 ## Install with an AI agent
 

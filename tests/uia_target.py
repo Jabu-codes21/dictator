@@ -12,7 +12,7 @@ user32.CreateWindowExW.restype = wt.HWND
 user32.CreateWindowExW.argtypes = [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                    ctypes.c_int, wt.HWND, wt.HMENU, wt.HINSTANCE, wt.LPVOID]
 WS_OVERLAPPEDWINDOW, ES_MULTILINE, ES_PASSWORD, SW_SHOWNOACTIVATE = 0x00CF0000, 0x0004, 0x0020, 4
-TEXT = "Hi team. I watched the her mozi video and joined fiver today."
+TEXT = "Hi team. I watched the cal mora video and joined fiver today."
 edit = user32.CreateWindowExW(0, "EDIT", TEXT, WS_OVERLAPPEDWINDOW | ES_MULTILINE, 40, 40, 520, 160,
                               None, None, None, None)
 pw = user32.CreateWindowExW(0, "EDIT", "secret-not-read", WS_OVERLAPPEDWINDOW | ES_PASSWORD, 40, 220, 300, 80,

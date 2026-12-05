@@ -1,13 +1,12 @@
-"""Dictator's icon: logo A exactly as Gemini drew it (picked 27 Nov 2026 23:35 IST; his words 23:53 IST: "the one
-with the cuffs and all of those things. I wanted it that way"). Emerald tile, thin gold rim, white glove with the
+"""Dictator's icon: logo A, AI-generated art (Gemini), kept as drawn. Emerald tile, thin gold rim, white glove with the
 index finger raised, gold braided cuff with two buttons. Every size is a clean high-quality downscale of that art
 (Lanczos in one step from 1024 px, then a light unsharp mask on the small sizes), never nearest-neighbour.
 
     python icons.py                 builds design\\icon\\*.png, design\\dictator.ico and the tray icons
     import icons; icons.tray(16, dot="rec")    -> PIL image for the tray, with an optional state dot
 
-Source art, in order of preference: design\\gemini\\logo-a-crisp.png (Gemini's crisper redraw of the same icon, if he
-keeps it), else design\\gemini\\dictator-icon-gemini-crop.png (the original A, cropped to the tile).
+Source art, in order of preference: design\\gemini\\logo-a-crisp.png (Gemini's crisper redraw of the same icon), else
+design\\gemini\\dictator-icon-gemini-crop.png (the original A, cropped to the tile; not in the repo).
 """
 from __future__ import annotations
 

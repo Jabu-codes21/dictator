@@ -17,7 +17,7 @@ import dictator as D  # noqa: E402
 import uia  # noqa: E402
 import window as W  # noqa: E402
 
-P = "I watched the her mozi video and joined fiver today."
+P = "I watched the cal mora video and joined fiver today."
 edge = W.edge_path()
 prof = tempfile.mkdtemp(prefix="dictator-edge-")
 url = "file:///" + os.path.join(HERE, "uia_chromium.html").replace("\\", "/")
@@ -46,9 +46,9 @@ def check(name, ok, extra=""):
 
 ta = [t for s, t in seen if s < 6]
 ce = [t for s, t in seen if s >= 6.5]
-check("textarea read", any("her mozi" in t for t in ta), repr(ta[:1]))
-check("textarea fix learned", bool(ta) and D.learn_candidates(ta[0], ta[-1], P) == [("her mozi", "Hormozi"), ("fiver", "Fiverr")])
-check("rich-text box read", any("her mozi" in t for t in ce), repr(ce[:1]))
-check("rich-text fix learned", bool(ce) and D.learn_candidates(ce[0], ce[-1], P) == [("her mozi", "Hormozi"), ("fiver", "Fiverr")])
+check("textarea read", any("cal mora" in t for t in ta), repr(ta[:1]))
+check("textarea fix learned", bool(ta) and D.learn_candidates(ta[0], ta[-1], P) == [("cal mora", "Kalmora"), ("fiver", "Fiverr")])
+check("rich-text box read", any("cal mora" in t for t in ce), repr(ce[:1]))
+check("rich-text fix learned", bool(ce) and D.learn_candidates(ce[0], ce[-1], P) == [("cal mora", "Kalmora"), ("fiver", "Fiverr")])
 print("ALL PASS" if not fails else f"{fails} FAILED")
 sys.exit(1 if fails else 0)

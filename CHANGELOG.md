@@ -1,10 +1,10 @@
 # Dictator changelog
 
-## How to release (owner)
+## How to release (maintainer)
 1. Change `VERSION` at the top of `dictator.py` (1.2.0 -> 1.3.0 for new features, 1.2.1 for fixes only).
 2. Add a section below with what changed, in plain words.
    Release gate (review item 18): the offline checks (`tests\check_*.py`) ALL PASS; for a release that touches the
-   keyboard, paste, mic or bar, also `tests\e2e.py` on a quiet PC (needs the owner's hands-off OK), one dictation
+   keyboard, paste, mic or bar, also `tests\e2e.py` on a quiet PC (needs the PC left untouched for ~70 s), one dictation
    from the Start-menu shortcut on each engine in use, and one drag to each dock by hand. Say in the section which
    of these were not done.
 3. Commit and push to `main`, then tag and publish:
@@ -113,7 +113,7 @@ better summaries, and nothing stops behind your back.
 - Tests: `tests\check_update.py` (new; throw-away git repos), `tests\check_features.py` and
   `tests\features_preview.py` (renamed), test speech in `tests\audio` made again from neutral sentences
   (`tests\make_audio.ps1`).
-- Not done for this release: `tests\e2e.py` with the new test speech (needs the owner's hands-off OK), a dictation
+- Not done for this release: `tests\e2e.py` with the new test speech (needs the PC left untouched for ~70 s), a dictation
   per engine from the shortcut, a hand drag per dock. No change to the keyboard, paste, mic or bar code.
 
 ## 1.4.2 (29 Nov 2026)
@@ -148,7 +148,7 @@ Fixes from the night review of 1.4.0, P0 1-3 and P1 4-8.
   AltGr is hidden too, so apps no longer see Ctrl (AltGr+Q used to arrive as Ctrl+Q). English (India) counts as a
   normal keyboard: its AltGr only adds transliteration marks.
 - Learn from my corrections: one fix now only adds the word to Words to spell right (a hint, never a rewrite). The
-  same fix a second time makes the Dictionary rule, and the bar shows it ("Learned: her mozi -> Hormozi"). Days,
+  same fix a second time makes the Dictionary rule, and the bar shows it ("Learned: cal mora -> Kalmora"). Days,
   months and words already in your list are never turned into rules, so changing Tuesday to Thursday once no longer
   rewrites every later Tuesday.
 - The first download of a local model no longer crashes when Dictator was started from its shortcut (no console).
@@ -208,7 +208,7 @@ Fixes from the night review of 1.4.0, P0 1-3 and P1 4-8.
 
 ## 1.2.0 (28 Nov 2026)
 - Learn from my corrections: fix a name Dictator got wrong right after it pastes, and it is added to "Words to spell
-  right" with a heard-as rule ("Learned: Hormozi" on the bar). Reads only that text box, for 45 s, through Windows UI
+  right" with a heard-as rule ("Learned: Kalmora" on the bar). Reads only that text box, for 45 s, through Windows UI
   Automation; never a password box; nothing leaves the PC. Settings: on/off switch and Undo per learned word.
   Checked on plain Windows boxes and on Chromium text and rich-text boxes (Chrome, Edge, Gmail, WhatsApp Web, Electron).
 - Version number in Settings; `dictator.cmd update` and `dictator.cmd version`.

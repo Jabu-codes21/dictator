@@ -63,8 +63,8 @@ check("vocabulary is a listed setting", W.SETTINGS.get("vocabulary") == (list, N
 check("a new person starts with no vocabulary and no dictionary (nothing of the owner's)",
       D.DEFAULTS["vocabulary"] == [] and D.DEFAULTS["dictionary"] == {})
 check("a new person starts with no engine chosen", D.DEFAULTS["engine"] == "")
-check("polish applies a dictionary rule", "Fable review" in D.polish("did you build a fable revit",
-                                                                     {**D.DEFAULTS, "dictionary": {"fable revit": "Fable review"}}))
+check("polish applies a dictionary rule", "Figma file" in D.polish("did you open the fig ma file",
+                                                                     {**D.DEFAULTS, "dictionary": {"fig ma": "Figma"}}))
 
 # --- saved settings always win over the defaults (the owner's own list and engine stay as they are)
 os.makedirs(D.APP_DIR, exist_ok=True)

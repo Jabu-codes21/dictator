@@ -737,7 +737,7 @@ async function renderSettings() {
       ${row("Speech to text", "Groq: free online, your own key. Cloudflare: free online, your own Cloudflare account. Parakeet / Whisper: on this PC, offline.", sel("engine", [...(v.engine ? [] : [["", "Not chosen yet: Open setup"]]), ["groq", "Groq (free, online)"], ["cloud", "Cloudflare (your account)"], ["parakeet", "Parakeet (this PC)"], ["whisper", "Whisper (this PC)"]], v.engine))}
     </section>
     <section class="group"><h2>Words to spell right</h2>
-      <p class="group-desc">Names and terms Dictator should get right, like "Fable" and not "feeble". Keep it short: a long list makes the ear worse. Up to 40, each up to 40 characters.</p>
+      <p class="group-desc">Names and terms Dictator should get right, like "Figma" and not "fig ma". Keep it short: a long list makes the ear worse. Up to 40, each up to 40 characters.</p>
       <div class="vocab" id="vocab">${vocabChips(v.vocabulary || [])}</div>
       <div class="vocab-add"><input type="text" id="vocabIn" class="vocab-in" maxlength="40" placeholder="Add a word or name" aria-label="Add a word or name"><button class="btn" id="vocabAdd">Add</button></div>
       <div class="learn-box">

@@ -44,8 +44,8 @@ The code is at **https://github.com/Jabu-codes21/dictator** (public, MIT licence
 first way that works:
 - GitHub CLI: `gh repo clone Jabu-codes21/dictator "$HOME\Dictator"`. If `gh auth status` says not logged in, ask the
   person to run `gh auth login` themselves; never type their password.
-- Git: `git clone https://github.com/Jabu-codes21/dictator.git "$HOME\Dictator"` (Windows asks them to sign in to GitHub).
-- No git: ask the person to open the repo page in their browser (signed in), click **Code > Download ZIP** and tell you
+- Git: `git clone https://github.com/Jabu-codes21/dictator.git "$HOME\Dictator"`.
+- No git: ask the person to open the repo page in their browser, click **Code > Download ZIP** and tell you
   where it saved. Extract it; the zip holds one folder `dictator-main`: move its contents into `$HOME\Dictator`.
 - A zip of the repo someone sent them: use it only if it was made by GitHub's **Download ZIP** or `git archive`
   (a copy of someone's working folder can hold their private files). Extract it the same way.
