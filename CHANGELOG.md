@@ -13,6 +13,20 @@
 4. Friends update with `dictator.cmd update` (git pull + restart), or by asking their agent to update Dictator.
    If `requirements.txt` changed, they run `install.cmd` once.
 
+## 1.5.1 (5 Dec 2026)
+- Your own time zone. Clock times, Today / Yesterday, the day streak, meeting lines, file names, the log and the MCP
+  server now follow the time zone set in Windows (daylight saving included), and numbers and dates use your Windows
+  format. The Cloudflare free-limit message says when it comes back in your time ("Try again after 19:00"), not
+  05:30 IST. India time is only the fallback if Windows' zone cannot be read; `"time_zone": "+05:30"` in
+  config.json pins a fixed offset. New check: `tests\check_timezone.py`.
+- The bar on several monitors. It moves to the screen you are working on (the one with the active window, or the
+  pointer when that is the desktop or taskbar) when you switch screens or start dictating; a bar you just dragged to
+  a screen stays there until you do. The monitor layout is read again every second, so a monitor plugged in or pulled
+  out mid-session never leaves the bar stranded or off-screen. Settings → Bar → Follow my screen (`bar_follow`) turns
+  the following off. New check: `tests\check_bar_monitors.py` (opens the real bar on this PC's monitors).
+- Release gate: all offline checks pass (`check_bar_dock`'s two frame-time limits fail on a busy PC before and after
+  this change). Not done: `tests\e2e.py` on a quiet PC, a drag to each dock by hand, a real monitor unplug.
+
 ## 1.5.0 (1 Dec 2026)
 Meeting notes, a bigger step: hear both sides whatever the devices do, a live page worth watching, your own notes,
 better summaries, and nothing stops behind your back.

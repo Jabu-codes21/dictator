@@ -20,8 +20,7 @@ say "install Dictator from this repo". It follows [INSTALL-FOR-AGENTS.md](INSTAL
    hundred MB, once). It makes Start-menu and desktop shortcuts and starts Dictator.
 4. The **Setup page** opens: it checks your PC, suggests one of the four free ways below, and you pick.
 
-[SETUP.md](SETUP.md) walks through the same steps in more detail. Times in the app are shown in India time (IST) for
-now.
+[SETUP.md](SETUP.md) walks through the same steps in more detail.
 
 ## What it does
 
@@ -57,7 +56,7 @@ while it runs opens the window. `install.cmd "C:\path\to\python.exe"` picks a Py
 | Dictate a note | hold your **note key** (Settings → Shortcuts → Dictate a note; none by default), speak, release: the words are saved to Notes with a "Note" tag and **not pasted** (the bar says "Saved to notes") |
 | Open the window | click the tray icon, or `dictator.cmd open [home/notes/transcribe/settings]` |
 | Stop the app | tray menu → Quit Dictator, or `dictator.cmd stop` |
-| Last dictations (IST) | `dictator.cmd notes 20` |
+| Last dictations | `dictator.cmd notes 20` |
 | Re-run a failed one | `dictator.cmd retry` (text goes to the clipboard) |
 | Word count (and your rank) | `dictator.cmd stats` |
 | Look at the bar in every state | `dictator.cmd pill-demo` (add `--plain` for the plain theme) |
@@ -77,7 +76,7 @@ Hide bar for 1 hour, Reset bar position, Quit Dictator.
 The window (`window.py` + `ui\`) is a local page on 127.0.0.1 (random port, random token, only this PC) shown in an
 Edge app window with the Dictator icon. Closing it leaves Dictator running in the tray.
 
-- **Home**: words, time saved against typing at 40 wpm, words per minute, day streak (IST), your rank, top apps, recent.
+- **Home**: words, time saved against typing at 40 wpm, words per minute, day streak, your rank, top apps, recent.
 - **Notes**: every dictation and quick note by day, search, a filter (All / Notes / Dictations / Flagged), copy,
   "Try again" on failed ones, **Play** (while the recording is kept), **Flag** (came out wrong: the row and a copy of
   its recording are kept in `recordingslagged` and `flags.json` to check later), and a small line under each saying
@@ -137,6 +136,9 @@ nearest lights up; let go and it springs in (Esc puts it back). The dock is reme
 → Reset bar position, or Settings → Position, puts it back at the bottom). While you
 hold Right Alt it grows into white level bars; in hands-free it adds **✕** (cancel) and **■** (stop), both
 clickable; while the words are transcribed it shows a little rocket (plain theme: a shimmer). It never takes focus.
+With more than one monitor it moves to the screen you are working on (the one with the active window) when you switch
+screens or start dictating, and it finds its place again when a monitor is plugged in or pulled out (Settings → Bar →
+Follow my screen; off keeps it where you drag it).
 `"pill_always": false` hides it when idle; `"show_pill": false` turns it off.
 
 ## Theme: the dictator gag
@@ -169,7 +171,7 @@ A playful mock-dictator theme, on by default; `"theme": "plain"` in `config.json
 
 `mcp_server.py` is an MCP server (stdio, JSON-RPC, protocol 2025-06-18, no extra packages) so any MCP client can use
 Dictator: Claude Code, Claude desktop, Cursor, other agents. It reads `%APPDATA%\dictator\history.jsonl` and `config.json`.
-Times are in IST. Nothing is uploaded: `transcribe_file` runs the local Parakeet model.
+Times are in the PC's own time zone. Nothing is uploaded: `transcribe_file` runs the local Parakeet model.
 
 | Tool | What it does |
 |---|---|
@@ -177,7 +179,7 @@ Times are in IST. Nothing is uploaded: `transcribe_file` runs the local Parakeet
 | `recent_notes(limit=20, kind="all"\|"note"\|"dictation")` | Latest items |
 | `get_note(id)` | One item in full (id = line index in history.jsonl) |
 | `add_note(text)` | Append a note (shows in Notes, app "mcp"); never edits or deletes |
-| `get_stats(range="7"\|"30"\|"90"\|"all")` | Words, dictations, minutes saved vs 40 wpm, wpm, IST day streak, rank |
+| `get_stats(range="7"\|"30"\|"90"\|"all")` | Words, dictations, minutes saved vs 40 wpm, wpm, day streak, rank |
 | `get_dictionary` / `add_word(say, write)` / `add_vocabulary(word)` | Read and extend the dictionary and spelling hints |
 | `transcribe_file(path, format="txt"\|"srt"\|"json")` | Local transcription of an audio or video file |
 

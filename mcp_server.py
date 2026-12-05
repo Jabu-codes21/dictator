@@ -85,12 +85,12 @@ def meeting_full(e: dict) -> str:
         rec = None
     if not rec:
         return ""
-    return "\n\ntranscript (IST):\n" + M.transcript_text(rec)
+    return "\n\ntranscript (local time):\n" + M.transcript_text(rec)
 
 
 def when(e: dict) -> str:
     try:
-        return D.ist(e["ts"])
+        return D.local_str(e["ts"])
     except Exception:
         return "unknown time"
 
@@ -139,7 +139,7 @@ def t_search_notes(a: dict) -> str:
     if not hits:
         return f"No notes or dictations match '{q}'."
     shown = hits[:limit]
-    head = f"{len(hits)} match(es) for '{q}' (newest first, showing {len(shown)}). Times are IST.\n\n"
+    head = f"{len(hits)} match(es) for '{q}' (newest first, showing {len(shown)}). Times are this PC's local time.\n\n"
     return head + "\n\n".join(fmt(i, e, full=False) for i, e in shown)
 
 
@@ -153,7 +153,7 @@ def t_recent_notes(a: dict) -> str:
     rows.sort(key=lambda x: x[1].get("ts", ""), reverse=True)
     if not rows:
         return "Nothing saved yet."
-    return f"Latest {min(limit, len(rows))} (newest first, IST):\n\n" + "\n\n".join(fmt(i, e, full=False) for i, e in rows[:limit])
+    return f"Latest {min(limit, len(rows))} (newest first, local time):\n\n" + "\n\n".join(fmt(i, e, full=False) for i, e in rows[:limit])
 
 
 def t_get_note(a: dict) -> str:
@@ -199,8 +199,8 @@ def t_get_stats(a: dict) -> str:
     secs = sum(float(e.get("secs", 0)) for e in sel)
     saved = max(words / TYPING_WPM - secs / 60, 0.0)
     wpm = words / (secs / 60) if secs > 1 else 0.0
-    days = {t.astimezone(D.IST).date() for t, _ in ok}
-    today = dt.datetime.now(D.IST).date()
+    days = {D.local(t).date() for t, _ in ok}
+    today = D.local().date()
     d0 = today if today in days else today - dt.timedelta(days=1)
     streak = 0
     while d0 in days:
@@ -209,7 +209,7 @@ def t_get_stats(a: dict) -> str:
     total = sum(int(e.get("words", 0)) for _, e in ok)
     rank, nxt, need = D.rank_for(total)
     label = "all time" if rng == "all" else f"last {rng} days"
-    lines = [f"Dictator stats, {label} (IST days):",
+    lines = [f"Dictator stats, {label} (local days):",
              f"- dictations: {len(sel)}", f"- words: {words}", f"- spoken pace: {wpm:.0f} words per minute",
              f"- time saved vs typing at {TYPING_WPM} wpm: {saved:.0f} minutes",
              f"- day streak: {streak}", f"- rank (all-time words {total:,}): {rank}"
@@ -281,13 +281,13 @@ STR = {"type": "string"}
 TOOLS = [
     {"name": "search_notes",
      "description": "Search the user's Dictator notes and dictations (everything they have said into Dictator) for words. "
-                    "All words in the query must appear. Returns newest first, with an id usable in get_note. Times in IST.",
+                    "All words in the query must appear. Returns newest first, with an id usable in get_note. Times in the PC's local time.",
      "inputSchema": {"type": "object", "properties": {
          "query": {**STR, "description": "Words to look for, e.g. 'invoice friday'."},
          "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}, "required": ["query"]},
      "fn": t_search_notes, "ro": True},
     {"name": "recent_notes",
-     "description": "List the latest things the user dictated or saved as notes, newest first (IST). Use kind='note' for "
+     "description": "List the latest things the user dictated or saved as notes, newest first (local time). Use kind='note' for "
                     "quick notes only, 'dictation' for pasted dictations only.",
      "inputSchema": {"type": "object", "properties": {
          "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
@@ -305,7 +305,7 @@ TOOLS = [
      "fn": t_add_note, "ro": False},
     {"name": "get_stats",
      "description": "Dictation statistics: dictations, words, spoken pace, minutes saved versus typing at 40 words per minute, "
-                    "day streak (IST days) and rank. Notes added through MCP are not counted.",
+                    "day streak (local days) and rank. Notes added through MCP are not counted.",
      "inputSchema": {"type": "object", "properties": {
          "range": {"type": "string", "enum": ["7", "30", "90", "all"], "default": "7", "description": "Days back, or all."}}},
      "fn": t_get_stats, "ro": True},
@@ -369,7 +369,7 @@ def handle(method: str, params: dict):
                 "serverInfo": {"name": "dictator", "title": "Dictator", "version": VERSION},
                 "instructions": "Dictator is the user's hold-to-talk dictation app. Use these tools to search or add their dictated "
                                 "notes, read their stats, improve spelling (add_word, add_vocabulary) or transcribe a file locally. "
-                                "All times are IST."}
+                                "All times are the PC's local time."}
     if method == "ping":
         return {}
     if method == "tools/list":

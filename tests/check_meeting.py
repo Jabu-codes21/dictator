@@ -165,7 +165,7 @@ check("meeting: silent pieces skipped, no engine call for them", len(eng.calls) 
 check("meeting saved as meetings\\<id>.json", os.path.isfile(M.meeting_path(rec["id"])) and M.load(rec["id"])["status"] == "done")
 check("local engine: rule-picked actions, no summary call", rec["notes"]["how"] == "rules"
       and any("book the hall" in a["what"].lower() for a in rec["notes"]["actions"]), json.dumps(rec["notes"])[:120])
-check("title falls back to app + IST time", rec["title"].startswith("Zoom call, "), rec["title"])
+check("title falls back to app + local time", rec["title"].startswith("Zoom call, "), rec["title"])
 hist = D.history_read()
 check("one Notes row of kind meeting", hist[-1].get("kind") == "meeting" and hist[-1]["meeting_id"] == rec["id"])
 
@@ -329,7 +329,7 @@ check("Groq meeting: one summary call at the end", len(chats) == 1, f"{len(chats
 check("summary parsed (title, summary, decisions, actions)", rec4["notes"]["how"] == "model" and rec4["title"] == "Camp launch plan"
       and len(rec4["notes"]["actions"]) == 2 and rec4["notes"]["decisions"] == ["Launch on Friday"], json.dumps(rec4["notes"])[:160])
 body = json.loads(chats[0]["body"])
-check("summary call sends the transcript text only (You / Them, IST clock)",
+check("summary call sends the transcript text only (You / Them, local clock)",
       re.search(r"\[\d\d:\d\d\] You: ", body["messages"][1]["content"]) and "Them:" in body["messages"][1]["content"])
 check("summary prompt: never invent owners or dates", "Never invent" in body["messages"][0]["content"])
 
@@ -457,9 +457,9 @@ while fake.meeting.state != "done" and time.time() < deadline:
     time.sleep(0.1)
 mid = j["id"]
 st, d = call(f"/api/meeting?id={mid}")
-check("API: saved meeting with IST clock lines, You label, cost line, markdown", st == 200 and not d.get("live")
+check("API: saved meeting with local clock lines, You label, cost line, markdown", st == 200 and not d.get("live")
       and d["lines"][0]["label"] == "You" and re.fullmatch(r"\d\d:\d\d", d["lines"][0]["clock"])
-      and "IST" in d["when"] and d["cost"].startswith("Heard on this PC") and d["md"].startswith("# "), str(d)[:160])
+      and ":" in d["when"] and "IST" not in d["when"] and d["cost"].startswith("Heard on this PC") and d["md"].startswith("# "), str(d)[:160])
 st, _ = call("/api/meeting/edit", {"id": mid, "title": "  Hall   booking  ", "them": "Ravi"})
 d2 = M.load(mid)
 check("API: rename title and the other side", d2["title"] == "Hall booking" and d2["them"] == "Ravi" and d2["title_edited"])
@@ -486,7 +486,7 @@ s.httpd.shutdown()
 import mcp_server as MS  # noqa: E402
 idx = [i for i, e in MS.read_entries() if e.get("kind") == "meeting"][-1]
 out = MS.t_get_note({"id": idx})
-check("MCP: get_note on a meeting gives its transcript", "transcript (IST)" in out and "You:" in out, out[:80])
+check("MCP: get_note on a meeting gives its transcript", "transcript (local time)" in out and "You:" in out, out[:80])
 check("MCP: recent_notes kind=meeting", "meeting" in MS.t_recent_notes({"kind": "meeting"}))
 
 # ---------------------------------------------------------------- 7. call detection (read-only), prune

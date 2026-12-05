@@ -15,9 +15,9 @@ const state = { page: null, range: "7", theme: document.body.dataset.theme || "d
   jobs: [], uploads: [], homeReq: 0, notesReq: 0, meetReq: 0, kind: "all", mq: "", refocusVocab: false };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmt = (n) => Number(n || 0).toLocaleString("en-IN");
+const fmt = (n) => Number(n || 0).toLocaleString();
 // 100,000 and up would overflow a stat card: 1.2L / 3.4M style, the full figure goes in the title
-const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const big = (n) => (Number(n || 0) >= 100000 ? compact.format(Number(n)) : fmt(n));
 const themed = () => state.theme === "dictator";
 
@@ -135,13 +135,13 @@ async function renderHome() {
 
 // ------------------------------------------------------------------ Notes
 
-const dayFmt = new Intl.DateTimeFormat("en-IN", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" });
-const dayLabel = (d) => (day) => day === d.today ? "Today" : day === d.yesterday ? "Yesterday" : dayFmt.format(new Date(`${day}T12:00:00+05:30`));
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
+const dayLabel = (d) => (day) => day === d.today ? "Today" : day === d.yesterday ? "Yesterday" : dayFmt.format(new Date(`${day}T12:00:00`));
 
 async function renderNotes() {
   if (!content.querySelector(".notes")) {
     if (!["all", "note", "dictation", "flagged"].includes(state.kind)) state.kind = "all";
-    page("Notes", "Your dictations and quick notes, newest first. Times in IST. Calls are under Meetings.",
+    page("Notes", "Your dictations and quick notes, newest first, in your PC's time zone. Calls are under Meetings.",
       `<div class="toolbar"><input type="search" id="q" class="search" placeholder="Search notes" value="${esc(state.q)}" aria-label="Search notes">
         <div class="segs" id="kinds" role="group" aria-label="Show">${[["all", "All"], ["note", "Notes"], ["dictation", "Dictations"], ["flagged", "Flagged"]].map(([v, l]) => `<button class="seg ${state.kind === v ? "on" : ""}" data-kind="${v}" aria-pressed="${state.kind === v}">${l}</button>`).join("")}</div></div><div class="notes"><div class="loading">Loading</div></div>`);
     $("#kinds").addEventListener("click", (e) => {
@@ -223,7 +223,7 @@ const linesSoFar = (n) => `${fmt(n)} line${n === 1 ? "" : "s"} so far`;
 
 async function renderMeetings() {
   if (!content.querySelector(".meetings")) {
-    page("Meetings", "Notes from your calls, newest first. Times in IST.",
+    page("Meetings", "Notes from your calls, newest first, in your PC's time zone.",
       `<div class="toolbar"><input type="search" id="mq" class="search" placeholder="Search meetings" value="${esc(state.mq)}" aria-label="Search meetings"></div><div class="meetings"><div class="loading">Loading</div></div>`);
     let t;
     $("#mq").addEventListener("input", (e) => { clearTimeout(t); t = setTimeout(() => { state.mq = e.target.value; renderMeetings(); }, 160); });
@@ -717,6 +717,7 @@ async function renderSettings() {
     <section class="group"><h2>Bar</h2>
       ${row("Show the bar", "The small bar above the taskbar.", check("show_pill", v.show_pill))}
       ${row("Keep it there when idle", "Off: it appears only while you dictate.", check("pill_always", v.pill_always))}
+      ${row("Follow my screen", "With more than one monitor, the bar moves to the screen you are working on. Off: it stays where you drag it.", check("bar_follow", v.bar_follow !== false))}
       ${row("Position", {left: "Left edge (drag it to move).", right: "Right edge (drag it to move)."}[d.bar_dock] || "Bottom centre (drag it to a side).", `<button class="btn" id="resetBar">Reset position</button>`)}
     </section>
     <section class="group"><h2>Meeting notes</h2>

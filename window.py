@@ -53,7 +53,7 @@ MAX_BINDINGS = 3
 BINDING_KEYS = ("hold_keys", "handsfree_toggle", "note_keys")
 MAX_VOCAB, MAX_VOCAB_LEN = 40, 40
 SETTINGS = {  # key: (type, allowed values or None)
-    "hold_keys": (list, None), "handsfree_toggle": (list, None), "note_keys": (list, None), "vocabulary": (list, None), "theme": (str, ["dictator", "plain"]), "pill_always": (bool, None),
+    "hold_keys": (list, None), "handsfree_toggle": (list, None), "note_keys": (list, None), "vocabulary": (list, None), "theme": (str, ["dictator", "plain"]), "pill_always": (bool, None), "bar_follow": (bool, None),
     "show_pill": (bool, None), "end_with_period": (bool, None), "capitalize": (bool, None),
     "remove_fillers": (bool, None), "trailing_space": (bool, None), "insert_mode": (str, ["paste", "type"]),
     "always_copy": (bool, None), "mic_device": (str, None), "mic_boost": (str, ["off", "auto", "strong"]), "language": (str, ["en", "hi", "auto"]),
@@ -107,8 +107,8 @@ def parse_ts(ts) -> dt.datetime | None:
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def to_ist(ts: str) -> dt.datetime:
-    return (parse_ts(ts) or dt.datetime.now(dt.timezone.utc)).astimezone(D.IST)
+def to_local(ts: str) -> dt.datetime:
+    return D.local(parse_ts(ts) or dt.datetime.now(dt.timezone.utc))
 
 
 def is_note(e: dict) -> bool:
@@ -297,9 +297,9 @@ def home_data(app, days: int | None) -> dict:
     secs = sum(float(e.get("secs", 0)) for e in sel)
     saved_min = max(words / TYPING_WPM - secs / 60, 0.0)
     wpm = words / (secs / 60) if secs > 1 else 0.0
-    # day streak in IST: consecutive days with a dictation, ending today (or yesterday, if none yet today)
-    dayset = {times[id(e)].astimezone(D.IST).date() for e in ok}
-    today = dt.datetime.now(D.IST).date()
+    # day streak in local days: consecutive days with a dictation, ending today (or yesterday, if none yet today)
+    dayset = {D.local(times[id(e)]).date() for e in ok}
+    today = D.local().date()
     d0 = today if today in dayset else today - dt.timedelta(days=1)
     streak = 0
     while d0 in dayset:
@@ -314,7 +314,7 @@ def home_data(app, days: int | None) -> dict:
     rank, nxt, need = D.rank_for(total)
     lo = max(n for n, name in D.RANKS if name == rank)
     hi = next((n for n, name in D.RANKS if name == nxt), None)
-    recent = [{"ts": e["ts"], "time": times[id(e)].astimezone(D.IST).strftime("%d %b, %H:%M IST"), "app": "Notes" if is_note(e) else app_label(e.get("app", "")),
+    recent = [{"ts": e["ts"], "time": D.local(times[id(e)]).strftime("%d %b, %H:%M"), "app": "Notes" if is_note(e) else app_label(e.get("app", "")),
                "text": e.get("text", "")} for e in reversed(ok[-6:])]
     week = [{"d": (today - dt.timedelta(days=i)).strftime("%a %d %b"), "on": (today - dt.timedelta(days=i)) in dayset}
             for i in range(6, -1, -1)]
@@ -377,7 +377,7 @@ def notes_data(q: str = "", limit: int = 600, kind: str = "all", app=None) -> di
             continue
         if mrow:
             mrow.pop("search")
-        t = t0.astimezone(D.IST)
+        t = D.local(t0)
         out.append({"id": i, "ts": e["ts"], "day": t.strftime("%Y-%m-%d"), "time": t.strftime("%H:%M"),
                     "app": app_label(e.get("app", "")), "kind": k, "text": text, "words": e.get("words", 0),
                     "failed": failed, "can_retry": failed and os.path.exists(e.get("audio", "") or ""),
@@ -385,7 +385,7 @@ def notes_data(q: str = "", limit: int = 600, kind: str = "all", app=None) -> di
                     "has_audio": not failed and k != "meeting" and audio_path(e, flags) is not None,
                     **({"meeting": mrow} if mrow else {})})
     total = len(out)
-    today = dt.datetime.now(D.IST).date()
+    today = D.local().date()
     live = meeting_live(app) if app is not None and kind == "meeting" else None
     return {"notes": out[:limit], "total": total, "capped": total > limit, "limit": limit, "live": live,
             "today": today.isoformat(), "yesterday": (today - dt.timedelta(days=1)).isoformat()}
@@ -415,8 +415,8 @@ def meeting_data(app, mid: str) -> dict:
     out["lines"] = [{**x, "clock": M.clock(rec, x["t"]), "label": M.who_label(rec, x["who"])} for x in rec.get("lines", [])]
     out["failed"] = [{"who": f["who"], "clock": M.clock(rec, f["t"]), "error": f.get("error", ""),
                       "kept": os.path.isfile(f.get("path", ""))} for f in rec.get("failed") or []]
-    t = to_ist(rec.get("started", ""))
-    out["when"] = t.strftime("%a %d %b %Y, %H:%M IST")
+    t = to_local(rec.get("started", ""))
+    out["when"] = t.strftime("%a %d %b %Y, %H:%M")
     out["cost"] = M.cost_line(rec)
     out["templates"] = [[k, v[0]] for k, v in M.TEMPLATES.items()]
     out["template"] = rec.get("template") or app.cfg.get("meeting_template", "auto")
@@ -434,9 +434,9 @@ def meeting_data(app, mid: str) -> dict:
 def meeting_md(rec: dict) -> str:
     import meeting as M
     n = rec.get("notes") or {}
-    t = to_ist(rec.get("started", ""))
+    t = to_local(rec.get("started", ""))
     out = [f"# {rec.get('title') or M.default_title(rec)}", "",
-           f"{t.strftime('%d %b %Y, %H:%M IST')} · {round((rec.get('secs') or 0) / 60)} min"
+           f"{t.strftime('%d %b %Y, %H:%M')} · {round((rec.get('secs') or 0) / 60)} min"
            + (f" · {rec['app']}" if rec.get("app") else ""), ""]
     if (rec.get("my_notes") or "").strip():
         out += ["## My notes", "", rec["my_notes"].strip(), ""]
@@ -1211,7 +1211,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.close_connection = True  # the body is not read
             return self._json({"error": "empty or larger than 4 GB"}, 400)
         os.makedirs(TRANS_DIR, exist_ok=True)
-        path = os.path.join(TRANS_DIR, f"{dt.datetime.now(D.IST):%Y%m%d-%H%M%S}-{secrets.token_hex(3)}-{safe}")
+        path = os.path.join(TRANS_DIR, f"{D.local():%Y%m%d-%H%M%S}-{secrets.token_hex(3)}-{safe}")
         left = n
         try:
             with open(path, "wb") as f:
@@ -1343,7 +1343,7 @@ class Setup:
                 elif o["fit"] == "recommended":
                     o["fit"] = "ok"
             self.hw = {"hardware": hw, "suggested": rec, "options": opts, "lang": lang,
-                       "at": dt.datetime.now(D.IST).strftime("%d %b %H:%M IST")}
+                       "at": D.local().strftime("%d %b %H:%M")}
             return {"ok": True}
         return self._start("check", fn)
 

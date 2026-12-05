@@ -12,7 +12,7 @@ Commands:
   dictator.py uninstall                                    remove shortcuts and start-at-login (keeps folder and data)
   dictator.py open [home|notes|transcribe|settings|setup]  open the main window of the running app (setup = engine choice)
   dictator.py transcribe FILE [--lang xx] [--json|--srt]   transcript on stdout, progress on stderr
-  dictator.py notes [N]                                    last N dictations (IST)
+  dictator.py notes [N]                                    last N dictations (local time)
   dictator.py retry                                        re-transcribe the latest failed dictation to the clipboard
   dictator.py stats                                        words dictated, last 7 / 30 days, all time
   dictator.py mic-test [SECONDS]                           record from the default mic and report the level
@@ -64,12 +64,15 @@ def _write_crash(where: str, exc_type, exc, tb) -> str:
     """Put a traceback in dictator.log (works before anything else is set up). Returns its last line."""
     import traceback
     text = "".join(traceback.format_exception(exc_type, exc, tb)).rstrip()
-    stamp = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        stamp = dt.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
+    except Exception:
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d %H:%M:%S +0000")
     try:
         d = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
         os.makedirs(d, exist_ok=True)
         with open(os.path.join(d, "dictator.log"), "a", encoding="utf-8") as f:
-            f.write(f"{stamp} IST  CRASH in {where}:\n{text}\n")
+            f.write(f"{stamp}  CRASH in {where}:\n{text}\n")
     except OSError:
         pass
     return text.splitlines()[-1] if text else str(exc_type)
@@ -97,14 +100,43 @@ threading.excepthook = lambda a: _write_crash(f"thread {getattr(a.thread, 'name'
 
 # ---------------------------------------------------------------- paths, config, logging
 
-VERSION = "1.5.0"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
+VERSION = "1.5.1"  # bump with every release: CHANGELOG.md + git tag vX.Y.Z (see CHANGELOG.md, "How to release")
 APP_DIR = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "dictator")
 REC_DIR = os.path.join(APP_DIR, "recordings")
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 HISTORY_PATH = os.path.join(APP_DIR, "history.jsonl")
 LOG_PATH = os.path.join(APP_DIR, "dictator.log")
 PID_PATH = os.path.join(APP_DIR, "dictator.pid")
-IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))  # only a fallback, if the PC's own time zone cannot be read
+TZ_OVERRIDE: dt.tzinfo | None = None  # tests (and `"time_zone": "+HH:MM"` in config.json) set a fixed zone here
+
+
+def local(t: dt.datetime | None = None) -> dt.datetime:
+    """`t` (or now) in the PC's own time zone, as set in Windows (daylight saving included). Clock times, day
+    grouping, streaks and file names all go through here. India time only if Windows' zone cannot be read."""
+    if t is None:
+        t = dt.datetime.now(dt.timezone.utc)
+    elif t.tzinfo is None:
+        t = t.replace(tzinfo=dt.timezone.utc)
+    if TZ_OVERRIDE is not None:
+        return t.astimezone(TZ_OVERRIDE)
+    try:
+        return t.astimezone()
+    except (OSError, OverflowError, ValueError):
+        return t.astimezone(IST)
+
+
+def set_time_zone(value) -> None:
+    """`"time_zone"` in config.json: "" or "auto" = the Windows setting (default); "+05:30" / "-04:00" = that fixed
+    offset (for a PC whose Windows zone is wrong on purpose)."""
+    global TZ_OVERRIDE
+    m = re.fullmatch(r"\s*(?:UTC)?\s*([+-])(\d{1,2}):?(\d{2})?\s*", str(value or ""))
+    if not m:
+        TZ_OVERRIDE = None
+        return
+    mins = int(m.group(2)) * 60 + int(m.group(3) or 0)
+    TZ_OVERRIDE = dt.timezone(dt.timedelta(minutes=mins if m.group(1) == "+" else -mins)) if mins <= 14 * 60 else None
+
 SR = 16000
 
 DEFAULTS = {
@@ -156,6 +188,7 @@ DEFAULTS = {
     "mic_warm_seconds": 20,          # keep the mic open this long after a dictation (instant start + 0.4 s pre-roll); 0 = off
     "show_pill": True,
     "pill_always": True,             # the bar stays at the bottom of the screen when idle
+    "bar_follow": True,              # several monitors: the bar moves to the screen you are working on
     "pill_pos": None,                # [x, y] once you drag the bar somewhere; None = bottom centre
     "theme": "dictator",             # dictator (Aladeen!, round-nosed rocket, ranks) | plain
     # meeting notes (meeting.py): both sides of a call, no bot joins. Audio pieces stay on this PC and go after
@@ -308,6 +341,8 @@ def load_config() -> dict:
             with open(CONFIG_PATH, encoding="utf-8") as f:
                 saved = json.load(f)
             cfg.update(saved)
+            if "time_zone" in saved:
+                set_time_zone(saved["time_zone"])
             if "hold_keys" not in saved and saved.get("hold_key"):  # older single-key setting
                 cfg["hold_keys"] = [str(saved["hold_key"]).upper()]
         except Exception as e:  # a broken config must not stop dictation
@@ -326,7 +361,7 @@ _log_lock = threading.Lock()
 
 
 def log(msg: str) -> None:
-    line = f"{dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST  {msg}"
+    line = f"{local():%Y-%m-%d %H:%M:%S %z}  {msg}"
     with _log_lock:
         try:
             os.makedirs(APP_DIR, exist_ok=True)
@@ -341,8 +376,8 @@ def log(msg: str) -> None:
             pass
 
 
-def ist(ts_utc: str) -> str:
-    return dt.datetime.fromisoformat(ts_utc).astimezone(IST).strftime("%Y-%m-%d %H:%M IST")
+def local_str(ts_utc: str) -> str:
+    return local(dt.datetime.fromisoformat(ts_utc)).strftime("%Y-%m-%d %H:%M")
 
 
 # ---------------------------------------------------------------- single instance, before the heavy imports
@@ -1616,6 +1651,13 @@ def parakeet_on_disk() -> bool:
     return any(f.endswith(".onnx") for _d, _s, fs in os.walk(snap) for f in fs)
 
 
+def quota_reset_local() -> str:
+    """When the Cloudflare free allowance comes back (00:00 UTC), as a clock time in the PC's own zone."""
+    now = dt.datetime.now(dt.timezone.utc)
+    nxt = (now + dt.timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return local(nxt).strftime("%H:%M")
+
+
 def short_error(e: Exception) -> str:
     """The bar's one-line message for a failed dictation: plain words, no commands."""
     m = str(e).lower()
@@ -1623,8 +1665,8 @@ def short_error(e: Exception) -> str:
         return "Groq key is wrong: open Setup"
     if "free limit" in m:
         return "Groq free limit reached: try again later"
-    if "free allocation" in m or "4006" in m:  # Workers AI: 10,000 neurons a day, back at 05:30 IST (00:00 UTC)
-        return "Cloudflare free limit reached: Try again after 05:30 IST"
+    if "free allocation" in m or "4006" in m:  # Workers AI: 10,000 neurons a day, back at 00:00 UTC
+        return f"Cloudflare free limit reached: Try again after {quota_reset_local()}"
     if "cloudflare server" in m:
         return "Cloudflare not set up: open Setup"
     if "open setup" in m:
@@ -2912,6 +2954,80 @@ def work_area(x: int, y: int) -> RECT:
     return r
 
 
+user32.MonitorFromWindow.restype = wt.HMONITOR
+user32.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]
+_MONITORENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_int, wt.HMONITOR, wt.HDC, ctypes.POINTER(RECT), wt.LPARAM)
+user32.EnumDisplayMonitors.argtypes = [wt.HDC, ctypes.c_void_p, _MONITORENUMPROC, wt.LPARAM]
+
+Work = tuple  # (left, top, right, bottom) of a monitor's work area
+
+
+def _rect(r: RECT) -> Work:
+    return (r.left, r.top, r.right, r.bottom)
+
+
+def monitors() -> list[Work]:
+    """The work areas of every monitor connected right now, the main one first. Read fresh on every call, so a
+    monitor plugged in or pulled out mid-session shows up at once."""
+    found: list[tuple[bool, Work]] = []
+
+    def cb(h, _dc, _r, _lp):
+        mi = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+        if user32.GetMonitorInfoW(h, ctypes.byref(mi)) and mi.rcWork.right > mi.rcWork.left:
+            found.append((bool(mi.dwFlags & 1), _rect(mi.rcWork)))
+        return 1
+
+    try:
+        user32.EnumDisplayMonitors(None, None, _MONITORENUMPROC(cb), 0)
+    except Exception:
+        return []
+    found.sort(key=lambda m: not m[0])  # MONITORINFOF_PRIMARY first
+    return [w for _, w in found]
+
+
+_DESKTOP_CLASSES = {"Shell_TrayWnd", "Progman", "WorkerW", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland"}
+
+
+def active_monitor(own_pid: int | None = None) -> Work | None:
+    """The work area of the monitor you are working on: the one holding the active window (that is where the words
+    go), or the one under the pointer when the active window is the desktop, the taskbar or Dictator's own bar."""
+    hwnd = user32.GetForegroundWindow()
+    use_cursor = not hwnd
+    if hwnd:
+        cls = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        pid = wt.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        use_cursor = cls.value in _DESKTOP_CLASSES or (own_pid is not None and pid.value == own_pid)
+    mi = MONITORINFO(cbSize=ctypes.sizeof(MONITORINFO))
+    if use_cursor:
+        pt = wt.POINT()
+        if not user32.GetCursorPos(ctypes.byref(pt)):
+            return None
+        h = user32.MonitorFromPoint(pt, 2)
+    else:
+        h = user32.MonitorFromWindow(hwnd, 2)  # MONITOR_DEFAULTTONEAREST
+    if h and user32.GetMonitorInfoW(h, ctypes.byref(mi)):
+        return _rect(mi.rcWork)
+    return None
+
+
+def bar_monitor_choice(works: list, cur, active, prev_active, starting: bool, follow: bool):
+    """Where the bar goes next: a work area to move to, or None to stay.
+    works: monitors connected now (main first); cur: the bar's monitor; active: the monitor you are working on;
+    prev_active: `active` at the last check; starting: a dictation has just started.
+    With follow on, the bar goes to the monitor you are working on when you move to another one (a window on another
+    screen becomes active) or start dictating there, so a bar you just dragged to a screen stays until you do. In every
+    mode a bar whose monitor is gone goes to the main one, never off-screen."""
+    if not works:
+        return None
+    if follow and active in works and active != cur and (active != prev_active or starting):
+        return active
+    if cur not in works:
+        return works[0]
+    return None
+
+
 _cfg_lock = threading.Lock()
 
 
@@ -3025,6 +3141,13 @@ class Pill:
         except Exception:
             self._dwm_flush = None
         self.menu_cb = None       # set by the tray: shows the shared right-click menu
+        # Several monitors: the bar follows the screen you work on (`"bar_follow": false` keeps it where it was
+        # dragged), and the layout is read again every second, so plugging a monitor in or out never strands it.
+        self._mons = monitors()
+        self._mons_at = 0.0
+        self._active_prev = None
+        self._state_prev = IDLE
+        self._follow_at = 0.0
 
     # --- position: each dock has an anchor point on screen; the window is placed around it ---
     def _work(self, x: float, y: float) -> tuple[int, int, int, int]:
@@ -3062,6 +3185,48 @@ class Pill:
         else:
             cfg["bar_screen"] = [int(screen[0]), int(screen[1])]
             save_config_key("bar_screen", cfg["bar_screen"])
+
+    def _jump(self, screen) -> None:
+        """Put the bar on the same dock of another monitor at once (a spring across screens would cross the gap)."""
+        self.screen = screen
+        self.ax, self.ay = self._dock_point(self.dock, screen)
+        self._fly = None
+        self._key = None  # draw a frame at the new place even if nothing else changed
+
+    def _place_check(self, now: float) -> None:
+        """Monitors: read the layout again every second; follow the screen you work on (4 checks a second)."""
+        if self._dragging or self._press or self._fly:
+            return
+        changed = False
+        if now - self._mons_at >= 1.0:
+            self._mons_at = now
+            mons = monitors()
+            if mons and mons != self._mons:
+                log(f"bar: monitors changed, {len(self._mons)} -> {len(mons)}")
+                self._mons = mons
+                changed = True
+        st = self.app.state
+        starting = st in (HOLD, HANDSFREE) and self._state_prev not in (HOLD, HANDSFREE)
+        self._state_prev = st
+        if not changed and not starting and now - self._follow_at < 0.25:
+            return
+        self._follow_at = now
+        follow = self.app.cfg.get("bar_follow", True) is not False
+        active = active_monitor(os.getpid()) if follow else None
+        cur = self._screen_work(self.screen)
+        works = self._mons or monitors()
+        to = bar_monitor_choice(works, cur, active, self._active_prev, starting, follow)
+        if active is not None:
+            self._active_prev = active
+        if to is not None:
+            self._jump(((to[0] + to[2]) // 2, (to[1] + to[3]) // 2))
+            return
+        if changed:  # same monitor, new layout (resolution, taskbar, one unplugged): place it again
+            self._jump(self.screen)
+        # never off-screen: the anchor must be on a connected monitor
+        if works and not any(w[0] - 2 <= self.ax <= w[2] + 2 and w[1] - 2 <= self.ay <= w[3] + 2 for w in works):
+            log("bar: was off-screen, back to the main monitor")
+            self._jump(None)
 
     def _go_to(self, dock: str, screen, save: bool) -> None:
         """Spring into a dock: switch the window to that dock's layout without a jump, then fly the anchor there
@@ -3338,6 +3503,10 @@ class Pill:
             self._go_to("bottom", None, save=False)
         if self._dragging and user32.GetAsyncKeyState(0x1B) & 0x8000:  # Esc: back where it was, nothing saved
             self._cancel_drag()
+        try:
+            self._place_check(time.time())
+        except Exception as e:  # placement must never stop the bar from drawing
+            log(f"bar placement error: {e}")
         moving_window = False
         if self._fly:
             sx, sy = self._fly
@@ -3423,7 +3592,7 @@ def cmd_notes(args):
     rows = [x for x in history_read() if isinstance(x, dict) and x.get("status") != "deleted" and "ts" in x]
     for e in rows[-n:][::-1]:
         tag = "FAILED " if e.get("status") == "failed" else ""
-        print(f"{ist(e['ts'])}  {e.get('app', '')}  {tag}{e.get('text', e.get('error', ''))}")
+        print(f"{local_str(e['ts'])}  {e.get('app', '')}  {tag}{e.get('text', e.get('error', ''))}")
     return 0
 
 

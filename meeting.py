@@ -68,7 +68,7 @@ TEMPLATES = {  # key: (label, what the notes should cover)
 
 
 def ist_now() -> dt.datetime:
-    return dt.datetime.now(D.IST)
+    return D.local()
 
 
 def new_id() -> str:
@@ -740,9 +740,9 @@ def dedupe_echo(lines: list[dict]) -> list[dict]:
 
 
 def clock(rec: dict, t: float) -> str:
-    """A line's time as IST clock time."""
+    """A line's time as local clock time."""
     try:
-        st = dt.datetime.fromisoformat(rec["started"]).astimezone(D.IST)
+        st = D.local(dt.datetime.fromisoformat(rec["started"]))
     except (KeyError, ValueError, TypeError):
         return f"{int(t // 60):02d}:{int(t % 60):02d}"
     return (st + dt.timedelta(seconds=t)).strftime("%H:%M")
@@ -758,7 +758,7 @@ def transcript_text(rec: dict) -> str:
 
 def default_title(rec: dict) -> str:
     try:
-        st = dt.datetime.fromisoformat(rec["started"]).astimezone(D.IST)
+        st = D.local(dt.datetime.fromisoformat(rec["started"]))
         when = st.strftime("%d %b, %H:%M")
     except (KeyError, ValueError, TypeError):
         when = ""
